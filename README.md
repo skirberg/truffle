@@ -22,12 +22,19 @@
 
 ## What it is
 
-Truffle is a map of a real city that looks and feels like a game. Every lot is a tile: its height is its land value per acre, its color is what it’s used for, and tapping it says what it is and why it’s worth what it is. Roads, water, town names and named places (Mizner Park, a Publix, a school) come from OpenStreetMap. It starts with Downtown Boca Raton and West Boca, in Palm Beach County, Florida.
+Truffle is a map of a real place that looks and feels like a game. Every lot is a tile: its height is its land value per acre, its color is what it’s used for, and tapping it says what it is and why it’s worth what it is. **On truffle.city that is every lot in Florida, 9.7 million of them**, from the Panhandle to the Keys, with Palm Beach County in the most detail. Roads, water, town names and named places (Mizner Park, a Publix, a school) come from OpenStreetMap.
+
+Why land value per acre: it’s the one number that says where a city is worth most, and it’s hidden. Assessors publish it parcel by parcel in tables nobody reads; Truffle stands it up so you can see it, block by block, and find the truffles: land worth far more than what stands on it.
 
 - **The front door** opens on the lit city with one lot under fog, the same lot for everyone that day. Call it, more or less per acre than its neighbors, and it rises to its height while the panel says why. Send it to a friend, or move on to the next lot.
-- **Value** stands every lot at its land value per acre, in the color of its use.
+- **Search any address in Florida.** “400 S Orange Ave Orlando” flies to Orlando City Hall and opens it; “las olas” offers Fort Lauderdale’s boulevard first, “lincoln rd” Miami Beach’s. Streets are ranked by the land on them.
+- **Value** stands every lot at its land value per acre, in the color of its use. Zoomed out, the state is squares that each stand at the land value of everything in them.
 - **Rules** colors each lot by what its zoning allows.
 - **Changing** raises the West Boca lots added to the county map since 2023.
+- **Room to grow** stands business lots and empty land whose buildings are worth three quarters of the land or less, the land most likely to be rebuilt. Homes are never counted.
+- **Time** raises every building in the year it went up, then floods the lots NOAA’s sea level paths put under water at high tide, to 2150.
+- **Compare** stands an acre against an acre, heights to scale, as a share card or a slide.
+- **The whole country**, one census tract at a time, where Truffle has no lots yet.
 - **A lot page** (`/lot/<parcel number>`) has the address, the value and the reasons in its HTML, so it reads without the map.
 
 [![Mizner Plaza selected, a block of shops: the tile turns dark and the panel says $7.2M an acre, land 78% of the value, and why](docs/readme/hero.png)](https://www.truffle.city/lot/06434720280000070)
@@ -99,7 +106,9 @@ The sample in `data/` covers Downtown Boca Raton and West Boca and keeps only lo
 - Lots, land and building values, use and year added: Palm Beach County property records.
 - Zoning inside Boca Raton: City of Boca Raton.
 - Zoning on unincorporated land: Palm Beach County.
-- Lots outside Palm Beach County, where the live site shows them: Florida Department of Revenue statewide cadastral data (none of it is in the sample).
+- Lots outside Palm Beach County, where the live site shows them: Florida Department of Revenue tax roll and county parcel maps (none of it is in the sample). Year built, for Time: the same roll.
+- Sea level, for Time: NOAA’s Sea Level Rise Viewer and its 2022 sea level paths.
+- The truffle call and the whole country’s tracts: FHFA house price indexes for census tracts and ZIP codes, on US Census Bureau tract outlines (`data/tiles/nation.pmtiles` holds the tracts: medians of whole tracts, never one home).
 - Values are the county’s assessed values as published, not appraisals.
 - Gabarito, the typeface, is under the SIL Open Font License 1.1 (`assets/fonts/Gabarito-OFL.txt`).
 

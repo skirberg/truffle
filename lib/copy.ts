@@ -2,7 +2,7 @@
 import { familyOf } from './tokens'
 import { day, km, landShareWords, money, shareWords } from './numbers'
 import type { Lot, Pull } from './types'
-import { isStateLot } from './state-lots'
+import { isStateLot, STATE_PULL, stateOf } from './state-lots'
 
 /** "downtown", "in West Boca", "in Delray Beach": where a lot is ranked. */
 export function scopePhrase(lot: Pick<Lot, 'area' | 'place'>): string {
@@ -161,7 +161,7 @@ export function typicalOf(neighbors: Neighbor[]): Typical {
   const by = new Map<Lot['use'], number>()
   for (const n of near) by.set(n.use, (by.get(n.use) ?? 0) + 1)
   const top = [...by].sort((a, b) => b[1] - a[1])[0]
-  const share = (n: Pick<Lot, 'land' | 'building'>) => (n.land > 0 ? (100 * n.land) / (n.land + Math.max(0, n.building)) : null)
+  const share = (n: Pick<Lot, 'land' | 'building'>) => (n.land > 0 && n.building >= 0 ? (100 * n.land) / (n.land + n.building) : null)
   const years = near.map((n) => n.built ?? 0).filter((y) => y > 0)
   return {
     acres: middleOf(near.filter((n) => n.acres > 0).map((n) => n.acres)),
@@ -184,7 +184,7 @@ export function shortWhy(lot: Lot, grounds: Ground[], typical: Typical, less: bo
     case 'use':
       return typical.use && AROUND[typical.use] ? `Mostly ${AROUND[typical.use]} around it.` : 'A different use from its neighbors.'
     case 'share': {
-      const mine = lot.land > 0 ? (100 * lot.land) / (lot.land + Math.max(0, lot.building)) : null
+      const mine = lot.land > 0 && lot.building >= 0 ? (100 * lot.land) / (lot.land + lot.building) : null
       return mine !== null && typical.share !== null ? `Land: ${shareWords(mine)} of it, ${shareWords(typical.share)} around it.` : 'Its land share sets it apart.'
     }
     case 'built':
@@ -239,7 +239,7 @@ function reasonOf(lot: Lot, neighbors: Neighbor[], median: number | null): { tex
   }
 
   // Land share: how much of the worth is ground, against the lots around it.
-  const share = (n: Pick<Lot, 'land' | 'building'>) => (n.land > 0 ? (100 * n.land) / (n.land + Math.max(0, n.building)) : null)
+  const share = (n: Pick<Lot, 'land' | 'building'>) => (n.land > 0 && n.building >= 0 ? (100 * n.land) / (n.land + n.building) : null)
   const mineShare = share(lot)
   const theirShare = middleOf(near.map(share).filter((x): x is number => x !== null))
   if (facts.length < 2 && mineShare !== null && theirShare !== null && Math.abs(mineShare - theirShare) >= 15) {
@@ -254,13 +254,16 @@ function reasonOf(lot: Lot, neighbors: Neighbor[], median: number | null): { tex
     grounds.push('built')
   }
 
-  if (facts.length) return { text: facts.slice(0, 2).join(' '), grounds: grounds.slice(0, 2) }
   // A smaller gap in size still counts when it runs the right way and nothing bigger explains it.
-  if (acres && lot.acres > 0 && acresWords(lot.acres) !== acresWords(acres) && (less ? lot.acres >= acres * 1.1 : lot.acres <= acres / 1.1))
-    return {
-      text: `It’s ${less ? 'bigger' : 'smaller'} than the typical lot around it: ${acresWords(lot.acres)} against ${acresWords(acres)}. Its value ${less ? 'is spread over more ground' : 'sits on less ground'}.`,
-      grounds: ['size'],
-    }
+  const smaller =
+    acres && lot.acres > 0 && acresWords(lot.acres) !== acresWords(acres) && (less ? lot.acres >= acres * 1.1 : lot.acres <= acres / 1.1)
+      ? `It’s ${less ? 'bigger' : 'smaller'} than the typical lot around it: ${acresWords(lot.acres)} against ${acresWords(acres)}. Its value ${less ? 'is spread over more ground' : 'sits on less ground'}.`
+      : null
+  // The year built is context, not a cause of value per acre: alone it never pushes size aside (Nov 24, when the
+  // Boca lots gained their years and two days' lots lost the reason that explained them).
+  if (smaller && grounds.length === 1 && grounds[0] === 'built') return { text: `${smaller} ${facts[0]}`, grounds: ['size', 'built'] }
+  if (facts.length) return { text: facts.slice(0, 2).join(' '), grounds: grounds.slice(0, 2) }
+  if (smaller) return { text: smaller, grounds: ['size'] }
   // Nothing in the records sets it apart: say that, not a guess.
   if (sameSize && sameUse) {
     // Same size, same use: what differs is the value the county puts on the ground itself.
@@ -300,28 +303,35 @@ export function usedToday(lot: Pick<Lot, 'kind' | 'use_text' | 'use'>): string {
 
 /** Which sources a lot's numbers come from. */
 export function sourcesFor(lot: Lot | null, pulls: Pull[]): Pull[] {
-  if (lot && isStateLot(lot.id)) return pulls.filter((p) => p.key === 'parcels_florida')
+  if (lot && isStateLot(lot.id)) return pulls.filter((p) => p.key === STATE_PULL[stateOf(lot.id)])
   const keys = new Set(['parcels'])
   if (!lot) keys.add('parcels_florida')
   if (!lot || lot.place === 'Boca Raton') keys.add('zoning_boca')
   if (lot?.place.startsWith('Unincorporated')) keys.add('zoning_county')
   if (!lot || lot.km !== null) keys.add('streets')
-  const order = ['parcels', 'parcels_florida', 'zoning_boca', 'zoning_county', 'streets']
+  const order = ['parcels', 'parcels_florida', 'parcels_washington', 'parcels_vancouver', 'parcels_tallinn', 'built', 'sea', 'zoning_boca', 'zoning_county', 'streets']
   return pulls.filter((p) => keys.has(p.key)).sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key))
 }
 
 const ROLE: Record<string, string> = {
   parcels: 'Values',
   parcels_florida: 'Values',
+  parcels_washington: 'Values',
+  parcels_vancouver: 'Values',
+  parcels_tallinn: 'Values',
   zoning_boca: 'Zoning',
   zoning_county: 'Zoning',
   streets: 'Walk reach',
+  built: 'Year built',
+  sea: 'Sea level',
 }
 const SHORT: Record<string, string> = {
   parcels: 'Palm Beach County property records',
   zoning_boca: 'City of Boca Raton',
   zoning_county: 'Palm Beach County',
   streets: 'OpenStreetMap streets',
+  built: 'Florida Department of Revenue',
+  sea: 'NOAA',
 }
 
 /** "Values: Palm Beach County property records. Zoning: City of Boca Raton. Walk reach: OpenStreetMap streets. Pulled Nov 4, 2026." */
@@ -351,4 +361,19 @@ export function pulledWhen(pulls: Pick<Pull, 'pulled'>[]): string {
 export function shareDescription(lot: Lot): string {
   const r = reasons(lot)
   return lot.vpa > 0 ? `${money(lot.vpa)} an acre. ${r.join(' ')}` : r.join(' ')
+}
+
+/** The map's credit after OpenStreetMap: whose records the lots on it come from. */
+export function creditFor(pulls: Pull[]): string {
+  const keys = new Set(pulls.map((p) => p.key))
+  const parts = [
+    (keys.has('parcels_florida') || keys.has('built')) && 'Florida Department of Revenue',
+    keys.has('parcels_washington') && 'WaTech and Washington counties',
+    keys.has('parcels_vancouver') && 'City of Vancouver (Open Government Licence - Vancouver)',
+    keys.has('parcels_tallinn') && 'Katastriüksuste piirid: Maa- ja Ruumiamet',
+    'Palm Beach County',
+    keys.has('sea') && 'NOAA',
+    keys.has('truffles') && 'FHFA, US Census Bureau',
+  ].filter(Boolean)
+  return parts.join(', ')
 }

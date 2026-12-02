@@ -1,6 +1,18 @@
 # Changelog
 
-What a visitor gets on truffle.city, newest first.
+What a visitor gets, newest first. The reasons are in `DECISIONS.md`.
+
+## Dec 2, 2026
+
+- **All of Florida, lot by lot.** Every one of the state's 9,742,786 lots stands at its land value per acre, from the Panhandle to the Keys, and tapping one anywhere says what it is, what its land is worth and how much of the value is land. Until today only Downtown Boca Raton and West Boca were lots; the rest of the state was census tracts.
+- **Search any address in Florida.** Type "400 S Orange Ave Orlando" and the map flies to Orlando City Hall and opens it; type "las olas" and Fort Lauderdale's boulevard comes first, "lincoln rd" and it's Miami Beach's, "disney world" and it's the resorts. Streets are offered by the land on them, so the famous one of a name comes first.
+- **On a phone, choosing a search result lowers the sheet** so the place you chose is in view, and puts the keyboard away.
+- **No zoning line for lots outside Palm Beach County**, where Truffle doesn't read zoning yet, instead of "Zoned none on record".
+
+## Nov 30, 2026
+
+- **An icon kit** at `/brand/kit/`: the icon in truffle brown and on paper, the t alone in color, black and white, the layers for Apple’s Icon Composer and a tinted icon, each as SVG and a 1024 px PNG, and the web icons. Its README says which file goes where.
+- **The tab, iPhone and Android icons come from that kit**, so they can’t drift from it. They look the same as before: the t is the same drawing, pixel for pixel at 1024 px, and the 16 and 32 px tab icons keep their hinting.
 
 ## Nov 22, 2026
 

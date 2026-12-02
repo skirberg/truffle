@@ -1,0 +1,169 @@
+{
+ "made": 2025,
+ "horizon": 2028,
+ "checks": {
+  "tract": [
+   {
+    "made": 2016,
+    "checked": 2019,
+    "all": {
+     "places": 54209,
+     "top_caught": 0.341,
+     "top_rose": 28.4,
+     "all_rose": 17.5,
+     "rank_corr": 0.584
+    },
+    "FL": {
+     "places": 2675,
+     "top_caught": 0.3,
+     "top_rose": 34.3,
+     "all_rose": 24.9,
+     "rank_corr": 0.406
+    },
+    "WA": {
+     "places": 1572,
+     "top_caught": 0.121,
+     "top_rose": 32.2,
+     "all_rose": 29.3,
+     "rank_corr": 0.098
+    }
+   },
+   {
+    "made": 2019,
+    "checked": 2022,
+    "all": {
+     "places": 50683,
+     "top_caught": 0.261,
+     "top_rose": 44.0,
+     "all_rose": 35.0,
+     "rank_corr": 0.334
+    },
+    "FL": {
+     "places": 2487,
+     "top_caught": 0.161,
+     "top_rose": 52.8,
+     "all_rose": 50.7,
+     "rank_corr": 0.084
+    },
+    "WA": {
+     "places": 1479,
+     "top_caught": 0.361,
+     "top_rose": 50.2,
+     "all_rose": 42.0,
+     "rank_corr": 0.384
+    }
+   },
+   {
+    "made": 2022,
+    "checked": 2025,
+    "all": {
+     "places": 44107,
+     "top_caught": 0.299,
+     "top_rose": 25.0,
+     "all_rose": 15.9,
+     "rank_corr": 0.467
+    },
+    "FL": {
+     "places": 2106,
+     "top_caught": 0.224,
+     "top_rose": 19.4,
+     "all_rose": 12.4,
+     "rank_corr": 0.273
+    },
+    "WA": {
+     "places": 1371,
+     "top_caught": 0.27,
+     "top_rose": 13.4,
+     "all_rose": 8.5,
+     "rank_corr": 0.313
+    }
+   }
+  ],
+  "zip": [
+   {
+    "made": 2016,
+    "checked": 2019,
+    "all": {
+     "places": 17394,
+     "top_caught": 0.397,
+     "top_rose": 27.1,
+     "all_rose": 16.0,
+     "rank_corr": 0.558
+    },
+    "FL": {
+     "places": 794,
+     "top_caught": 0.354,
+     "top_rose": 34.5,
+     "all_rose": 24.6,
+     "rank_corr": 0.449
+    },
+    "WA": {
+     "places": 392,
+     "top_caught": 0.179,
+     "top_rose": 31.5,
+     "all_rose": 29.1,
+     "rank_corr": 0.219
+    }
+   },
+   {
+    "made": 2019,
+    "checked": 2022,
+    "all": {
+     "places": 16531,
+     "top_caught": 0.25,
+     "top_rose": 43.2,
+     "all_rose": 34.3,
+     "rank_corr": 0.332
+    },
+    "FL": {
+     "places": 772,
+     "top_caught": 0.143,
+     "top_rose": 51.1,
+     "all_rose": 50.9,
+     "rank_corr": 0.031
+    },
+    "WA": {
+     "places": 383,
+     "top_caught": 0.395,
+     "top_rose": 53.4,
+     "all_rose": 42.9,
+     "rank_corr": 0.482
+    }
+   },
+   {
+    "made": 2022,
+    "checked": 2025,
+    "all": {
+     "places": 15259,
+     "top_caught": 0.292,
+     "top_rose": 25.2,
+     "all_rose": 17.3,
+     "rank_corr": 0.402
+    },
+    "FL": {
+     "places": 729,
+     "top_caught": 0.153,
+     "top_rose": 16.8,
+     "all_rose": 13.6,
+     "rank_corr": 0.182
+    },
+    "WA": {
+     "places": 358,
+     "top_caught": 0.343,
+     "top_rose": 12.3,
+     "all_rose": 9.1,
+     "rank_corr": 0.258
+    }
+   }
+  ]
+ },
+ "called": {
+  "tracts": 3142,
+  "zips": 1060
+ },
+ "source": {
+  "key": "truffles",
+  "name": "FHFA house price indexes for census tracts and ZIP codes",
+  "url": "https://www.fhfa.gov/data/hpi/datasets"
+ }
+}

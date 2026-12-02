@@ -4,7 +4,7 @@ export const alt = 'Downtown Boca Raton read the way Truffle builds it: lots lyi
 export const size = cardSize
 export const contentType = 'image/png'
 
-// How it's built: the county's outlines on one side, the tiles they become on the other (brand/share/built.svg).
+// How it's built: the county's outlines on one side, the tiles they become on the other (scripts/share-art.mjs).
 export default function Image() {
   return shareCard({ art: 'built', title: 'How it’s built', line: 'From the county’s records to a tile you can tap.' })
 }

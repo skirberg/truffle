@@ -5,14 +5,14 @@ import { getLot, getLotByLegacy, getSummary } from '@/lib/store'
 import { lotTitle, scopePhrase, sourceLine } from '@/lib/copy'
 import { heightM, money } from '@/lib/numbers'
 import { color } from '@/lib/tokens'
-import { isStateLot } from '@/lib/state-lots'
+import { isStateLot, stateOf } from '@/lib/state-lots'
 import { shareCard } from '@/lib/share-card'
 
 export const alt = 'A lot on Truffle: its tile, its value per acre and why'
 export const size = { width: 1200, height: 630 }
 export const contentType = 'image/png'
 
-// next/og needs TTF, not woff2: these are cut from the same Gabarito source as the page's woff2.
+// next/og needs TTF, not woff2: type/build.py writes these from the same Gabarito source.
 const fonts = Promise.all(
   (['Medium', 'Bold', 'ExtraBold'] as const).map(async (style, i) => ({
     name: 'Gabarito',
@@ -30,7 +30,7 @@ export default async function Image({ params }: { params: Promise<{ id: string }
   // No record: the card says what the page says, over the front door's lot under fog, instead of a tile for a
   // lot that isn't there.
   // A lot from the state roll lives in the tiles only, so its card names the state and leaves the number to the map.
-  if (!lot && isStateLot(raw)) return shareCard({ art: 'value', title: 'A lot in Florida', line: 'Its height is its land value per acre. Open it to see why.' })
+  if (!lot && isStateLot(raw)) return shareCard({ art: 'value', title: `A lot in ${stateOf(raw)}`, line: 'Its height is its land value per acre. Open it to see why.' })
   if (!lot) return shareCard({ art: 'home', title: 'We have no record of that lot', line: 'The link may be from an older pull, or the address isn’t covered yet.' })
   const [f, logo, summary] = await Promise.all([fonts, wordmark, getSummary()])
   // Every number shows its source and pull date, here too.

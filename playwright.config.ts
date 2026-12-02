@@ -3,7 +3,7 @@ import { defineConfig, devices } from '@playwright/test'
 // Checks run against the built site (next start), never the dev server.
 // Chromium renders WebGL in software (SwiftShader) so the map really draws headless;
 // without it the canvas is blank and a smoke test would pass for the wrong reason.
-// A port of Truffle's own, so a dev server of another project on a common port is never tested by mistake.
+// A port of Truffle's own: other projects on this Mac run dev servers on 3200, and reusing one tested the wrong site.
 const PORT = Number(process.env.PORT ?? 3427)
 const gl = { launchOptions: { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] } }
 

@@ -7,10 +7,16 @@ import postgres from 'postgres'
 import type { Lot, Pull, SearchHit, Summary } from './types'
 import { NEAR_M, asNeighbor, neighborsOf, settle, type CallFacts } from './call'
 import { changingMarks, rulesMarks, type Mark } from './marks'
+import { townOnMap } from './state-lots'
+import { coversOf } from './covers'
+import { ROOM_LINE, roomTotals } from './room'
+import { timeTotals } from './time'
+import { isTruffle } from './truffles'
+import { find } from './finder'
 
 // Two stores, one shape. Postgres (Neon) once a pull has been loaded into it; until then, and with no
-// DATABASE_URL at all, the committed sample of Downtown Boca Raton and West Boca (data/snapshot.json.gz). A
-// database that is attached but still empty never breaks the site.
+// DATABASE_URL at all, the snapshot the pipeline writes for Downtown Boca Raton and West Boca. A database
+// that is attached but still empty never breaks the site.
 // Everything here is cached until the next pull: the pipeline calls /api/revalidate, which expires "pull".
 
 const PLACES: SearchHit[] = [
@@ -88,7 +94,7 @@ export async function getLot(id: string): Promise<Lot | null> {
   return found ? tidy(found) : null
 }
 
-/** Lots on the Nov 3 board keep their old number: /lot/608 is Mizner Plaza. */
+/** Lots on the Nov 3 board keep their old number: /lot/282 is 275 NE 3rd St. */
 export async function getLotByLegacy(n: number): Promise<Lot | null> {
   'use cache'
   cacheTag('pull')
@@ -143,11 +149,13 @@ export async function search(q: string): Promise<SearchHit[]> {
   if (term.length < 2) return []
   const places = PLACES.filter((p) => p.label.toLowerCase().includes(term))
   // Towns that start with what was typed, biggest first; then towns that contain it.
-  const all = await townList()
+  const s = await db()
+  // Only towns the map can show: Palm Beach County's, and every town in a state the last pull covered.
+  const keys = new Set(s ? ((await s`select key from source_pull`) as unknown as { key: string }[]).map((r) => r.key) : (await snapshot()).pulls.map((p) => p.key))
+  const all = (await townList()).filter((t) => townOnMap(t.c, keys))
   const townHits = [...all.filter((t) => t.n.toLowerCase().startsWith(term)), ...all.filter((t) => !t.n.toLowerCase().startsWith(term) && t.n.toLowerCase().includes(term))]
     .slice(0, 3)
-    .map((t) => ({ kind: 'town' as const, id: `${t.n}-${t.k}`, label: t.n, place: TOWN_WORD[t.k] ?? 'Place', lon: t.c[0], lat: t.c[1] }))
-  const s = await db()
+    .map((t) => ({ kind: 'town' as const, id: `${t.n}-${t.k}-${t.c.join(',')}`, label: t.n, place: TOWN_WORD[t.k] ?? 'Place', lon: t.c[0], lat: t.c[1] }))
   let lots: { id: string; address: string | null; name: string | null; place: string }[]
   if (s) {
     lots = (await s`
@@ -164,11 +172,18 @@ export async function search(q: string): Promise<SearchHit[]> {
     hits.sort((a, b) => starts(b) - starts(a) || (a.name ?? a.address ?? '').localeCompare(b.name ?? b.address ?? ''))
     lots = hits.slice(0, 6).map((l) => ({ id: l.id, address: l.address, name: l.name ?? null, place: l.place }))
   }
+  // Lots outside the database (the rest of the state) come from the finder the pull writes beside the tiles.
+  const finderUrl = s ? ((await s`select value from setting where key = 'finder_url'`) as unknown as { value: string }[])[0]?.value : process.env.FINDER_URL
+  // Palm Beach County's lots come first, at most three when the rest of the state has an answer too, so "lincoln rd"
+  // offers Miami Beach's beside West Palm Beach's houses instead of six of those houses.
+  const beyond = finderUrl ? await find(finderUrl, term, 6).catch(() => []) : []
+  if (beyond.length) lots = lots.slice(0, Math.max(3, 6 - beyond.length))
   // A named lot reads by its name, with its address where the town would go.
   return [
     ...places,
     ...townHits,
     ...lots.map((l) => ({ kind: 'lot' as const, id: l.id, label: l.name ?? l.address ?? 'A lot', place: l.name ? (l.address ?? l.place) : l.place })),
+    ...beyond.slice(0, 6 - Math.min(lots.length, 6)),
   ]
 }
 
@@ -179,14 +194,21 @@ export async function getSummary(): Promise<Summary> {
   const s = await db()
   const tilesEnv = process.env.NEXT_PUBLIC_TILES_URL || '/tiles/lots.pmtiles'
   const baseEnv = process.env.NEXT_PUBLIC_BASEMAP_URL || '/tiles/basemap.pmtiles'
+  const nationUrl = process.env.NEXT_PUBLIC_NATION_URL || '/tiles/nation.pmtiles'
   if (s) {
-    const [pulls, fams, codes, west, tiles, basemap] = await Promise.all([
+    const [pulls, fams, codes, west, tiles, basemap, covers, room, built, sea, truffles, tenths] = await Promise.all([
       s`select key, name, url, to_char(pulled, 'YYYY-MM-DD') as pulled, rows from source_pull order by key`,
       s`select zfam, count(*)::int as n from lot where area = 'downtown' group by zfam`,
       s`select zoning, count(*)::int as n from lot where area = 'downtown' and zoning is not null group by zoning`,
       s`select count(*)::int as n, min(lon) w, min(lat) s, max(lon) e, max(lat) n2 from lot where area = 'west-boca' and year_added >= 2023`,
       s`select value from setting where key = 'tiles_url'`,
       s`select value from setting where key = 'basemap_url'`,
+      s`select value from setting where key = 'covers'`,
+      s`select count(*)::int as lots, coalesce(sum(acres), 0)::float as acres, coalesce(sum(land), 0)::float as land from lot where use in ('biz', 'vacant') and land > 0 and building <= ${ROOM_LINE}::float8 * land`,
+      s`select built, count(*)::int as n from lot where built > 0 group by built order by built`,
+      s`select sea::float as sea, count(*)::int as n, coalesce(sum(land), 0)::float as land from lot where sea is not null group by sea order by sea`,
+      s`select count(*)::int as n from lot where tq = 10 and use in ('biz', 'vacant') and land > 0 and building <= ${ROOM_LINE}::float8 * land`,
+      s`select tq::int as tq, count(*)::int as n from lot where tq is not null group by tq order by tq`,
     ])
     const w = west[0]!
     return {
@@ -197,8 +219,16 @@ export async function getSummary(): Promise<Summary> {
       westNewBounds: [Number(w.w), Number(w.s), Number(w.e), Number(w.n2)],
       tilesUrl: (tiles[0]?.value as string | undefined) || tilesEnv,
       basemapUrl: (basemap[0]?.value as string | undefined) || baseEnv,
+      nationUrl,
       coverage: 'county',
-      statewide: (pulls as unknown as Pull[]).some((p) => p.key === 'parcels_florida'),
+      statewide: (pulls as unknown as Pull[]).some((p) => p.key === 'parcels_florida' || p.key === 'parcels_washington'),
+      covers: coversOf(pulls as unknown as Pull[], covers[0]?.value as string | undefined),
+      room: { lots: room[0]!.lots, acres: Math.round(Number(room[0]!.acres) * 10) / 10, land: Number(room[0]!.land) },
+      time: {
+        built: built.map((r) => [Number(r.built), Number(r.n)] as [number, number]),
+        sea: sea.map((r) => [Number(r.sea), Number(r.n), Number(r.land)] as [number, number, number]),
+      },
+      truffles: { count: Number(truffles[0]!.n), tenths: tenths.map((r) => [Number(r.tq), Number(r.n)] as [number, number]) },
       marks: await marks(),
     }
   }
@@ -217,7 +247,7 @@ export async function getSummary(): Promise<Summary> {
       b[0] = Math.min(b[0], l.lon); b[1] = Math.min(b[1], l.lat); b[2] = Math.max(b[2], l.lon); b[3] = Math.max(b[3], l.lat)
     }
   }
-  return { pulls, downtownFamilies: fam, downtownCodes: codes, westNew, westNewBounds: b, tilesUrl: tilesEnv, basemapUrl: baseEnv, coverage: 'boca', statewide: pulls.some((p) => p.key === 'parcels_florida'), marks: await marks() }
+  return { pulls, downtownFamilies: fam, downtownCodes: codes, westNew, westNewBounds: b, tilesUrl: tilesEnv, basemapUrl: baseEnv, nationUrl, coverage: 'boca', statewide: pulls.some((p) => p.key === 'parcels_florida' || p.key === 'parcels_washington'), covers: coversOf(pulls), room: roomTotals(lots), time: timeTotals(lots), truffles: truffleTotals(lots), marks: await marks() }
 }
 
 /** How many other lots in the same set share a zoning code (Rules view). */
@@ -258,4 +288,26 @@ export async function getSpread(area: string | null, place: string): Promise<{ n
   const k = Math.min(48, vals.length)
   const values = Array.from({ length: k }, (_, i) => vals[Math.floor(((i + 0.5) / k) * vals.length)]!)
   return { n: vals.length, values }
+}
+
+/** Truffles in the records at hand: lots with room in a top-tenth place, and lots by their place's tenth. */
+function truffleTotals(lots: Lot[]): Summary['truffles'] {
+  const tenths = new Map<number, number>()
+  let count = 0
+  for (const l of lots) {
+    if (l.tq) tenths.set(l.tq, (tenths.get(l.tq) ?? 0) + 1)
+    if (isTruffle(l)) count++
+  }
+  return { count, tenths: [...tenths].sort((a, b) => a[0] - b[0]) }
+}
+
+/** The lots search engines may list: businesses and civic land with a value, never homes (most lots are someone's
+ * home, and a list of home addresses with their values is not something Truffle hands out), nor vacant land. */
+export async function getListedLotIds(): Promise<string[]> {
+  'use cache'
+  cacheTag('pull')
+  cacheLife('max')
+  const s = await db()
+  if (s) return ((await s`select id from lot where use in ('biz', 'civic') and vpa > 0 order by id`) as unknown as { id: string }[]).map((r) => r.id)
+  return (await snapshot()).lots.filter((l) => (l.use === 'biz' || l.use === 'civic') && l.vpa > 0).map((l) => l.id).sort()
 }

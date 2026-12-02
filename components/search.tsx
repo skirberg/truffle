@@ -96,7 +96,7 @@ export function Search({ onChoose, placeholder, coverage }: { onChoose: (hit: Se
                 >
                   {hit.label}
                   {hit.kind === 'lot' && hit.place !== 'Boca Raton' && <span className="text-soft"> · {hit.place}</span>}
-                  {hit.kind === 'town' && <span className="text-soft"> · {hit.place}</span>}
+                  {(hit.kind === 'town' || hit.kind === 'street') && <span className="text-soft"> · {hit.place}</span>}
                 </Combobox.Item>
               )}
             </Combobox.List>

@@ -1,6 +1,6 @@
-// A tile set too big for one cacheable file ships as pieces, cut by the pipeline that writes the tiles: one
-// piece for the zooms that show the state or a county, one per square of the state for street zooms, and a
-// small index. This reads the pieces as one source: shards://<name>/{z}/{x}/{y}.
+// A tile set too big for one cacheable file ships as pieces (pipeline/truffle/tiles.py shard): one piece for
+// the zooms that show the state or a county, one per square of the state for street zooms, and a small
+// index. This reads the pieces as one source: shards://<name>/{z}/{x}/{y}.
 import { PMTiles } from 'pmtiles'
 import type { AddProtocolAction } from 'maplibre-gl'
 

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { readFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
-import { build, KIT, MIZNER_PLAZA, SERVED } from '../scripts/brand.mjs'
+import { execFileSync } from 'node:child_process'
+import { build, hinted, ICON, KIT, markPaths, MIZNER_PLAZA, SERVED } from '../scripts/brand.mjs'
+import tokens from '../brand/tokens.json'
 import manifest from '@/app/manifest'
 import { linkedFiles } from '@/lib/kit'
 import { TRACE_LOT } from '@/lib/built'
@@ -53,6 +55,23 @@ describe('the brand, drawn from one source', () => {
     const { files } = await drawn
     // A manifest icon is served from public/, or from app/ by Next's icon file convention (/icon.svg).
     for (const icon of manifest().icons ?? []) expect(files.has(`public${icon.src}`) || files.has(`app${icon.src}`), icon.src).toBe(true)
+  }, 120_000)
+
+  it('the icon kit draws from the construction and the tokens, and its files are current', async () => {
+    // brand/mark.svg and the hinted 16 and 32 px drawings are this construction's paths, copied exactly (the gap
+    // under the cap included); brand/brand.tokens.json carries the tokens' colors.
+    const paths = (svg: string) => [...svg.matchAll(/<path d="([^"]+)"/g)].map((m) => m[1])
+    const mark = await readFile('brand/mark.svg', 'utf8')
+    const { cap, stem } = markPaths(ICON.cx, ICON.cy, ICON.s)
+    expect(paths(mark)).toEqual([stem, cap])
+    expect(mark).toMatch(/fill="role:stem".*fill="role:cap"/)
+    for (const px of [16, 32]) expect(paths(await readFile(`brand/mark-${px}.svg`, 'utf8')), `${px} px`).toEqual(paths(hinted(px)))
+    const kit = JSON.parse(await readFile('brand/brand.tokens.json', 'utf8'))
+    expect(kit.color.truffle.$value.hex).toBe(tokens.color.truffle)
+    expect(kit.color.paper.$value.hex).toBe(tokens.color.paper)
+    expect(kit.color.homes.$value.hex).toBe(tokens.color.use.homes[0])
+    // Every kit file and every icon it writes for the site is what the sources draw now.
+    expect(() => execFileSync('node', ['scripts/brand-kit.mjs', '--check'], { stdio: 'pipe' })).not.toThrow()
   }, 120_000)
 
   it('/built and its share card follow the same lot', () => {

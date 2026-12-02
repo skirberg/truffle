@@ -8,6 +8,7 @@ import {
   getVersion,
   type ExpressionSpecification,
   type MapLayerMouseEvent,
+  type MapMouseEvent,
   type VectorSourceSpecification,
 } from 'maplibre-gl'
 import { Protocol } from 'pmtiles'
@@ -16,11 +17,14 @@ import { T, color, map as M, tokenColor, useCode, useColor, useLegend, zoningCol
 import type { Lot } from '@/lib/types'
 import { heightM, tileMoney } from '@/lib/numbers'
 import { rankCandidates, type Candidate, type TileLot } from '@/lib/call-picker'
-import { lotFromTile } from '@/lib/state-lots'
+import { lotFromTile, nearestState, stateAt } from '@/lib/state-lots'
 import type { Mark } from '@/lib/marks'
 import { isShardIndex, registerShards, shardProtocol } from '@/lib/shards'
+import { NOW } from '@/lib/time'
+import { tenthWords } from '@/lib/truffles'
+import { COUNTRY, STATE_NAMES } from '@/lib/states'
 
-export type Mode = 'value' | 'rules' | 'changing'
+export type Mode = 'value' | 'rules' | 'changing' | 'room' | 'time'
 
 export type BoardHandle = {
   goToLot: (lot: Pick<Lot, 'lon' | 'lat'>, fromSearch?: boolean, duration?: number) => void
@@ -59,12 +63,20 @@ type Props = {
   verdictValue?: string | null
   tilesUrl: string
   basemapUrl: string
+  /** Every state, one census tract at a time (pipeline/truffle/nation.py). */
+  nationUrl?: string
+  /** The lot tiles cover whole states (Florida, Washington): their tracts give way to the lots. */
+  statewide?: boolean
+  /** Census codes whose lots the map holds (Summary.covers): the tracts give way to lots there only. */
+  covers?: string[]
   westBounds: [number, number, number, number]
   reduced: boolean
   phone: boolean
   initialLot: Pick<Lot, 'lon' | 'lat'> | null
   onPick: (id: string | null, at?: [number, number]) => void
   onVisible: (ids: string[]) => void
+  /** The town on screen, for the overview's title; null near Downtown Boca Raton, the default title. */
+  onPlace?: (name: string | null) => void
   onFail: () => void
   /** Once, when the first lots have drawn: the front door's first frame can step aside. */
   onDrawn?: () => void
@@ -72,12 +84,20 @@ type Props = {
   level?: Level | null
   /** Names written on the map in Rules and Changing (lib/marks.ts). */
   marks?: Mark[]
+  /** Time: the year on the slider, and the feet the sea has risen by then on the chosen scenario (0 before now). */
+  year?: number
+  rise?: number
 }
 
 const SRC = 'lots'
+// The kinds of place name the overview can take its title from, and how far each reaches: a city's name holds
+// at more than twice the distance of a street's quarter, so Miami Beach reads as Miami Beach, not Española Way.
+const PLACE_WEIGHT: Record<string, number> = { city: 0.4, town: 0.5, village: 0.7, suburb: 0.8, quarter: 0.9, neighbourhood: 0.9, hamlet: 1.3 }
 /** The longest the hunt waits for the camera and tiles to settle before it picks the next lot anyway. */
 const SETTLE_MAX_MS = 10000
 const BASE = 'base'
+const NATION = 'nation'
+const UNDER_LABEL = 'Under $50K an acre'
 // A label point gets a tag when it has a name or a number. Lots outside Palm Beach County have a point
 // each (it carries their panel), most with neither.
 /** One PMTiles file, or the index of a set split into pieces (the whole state). */
@@ -94,11 +114,25 @@ async function vectorSource(name: string, raw: string): Promise<VectorSourceSpec
 
 const TAGGED: ExpressionSpecification = ['any', ['has', 't'], ['!=', ['coalesce', ['get', 'n'], ''], '']]
 const LAYERS: Record<Mode, string[]> = {
-  value: ['value', 'target', 'tags', 'tag-picked'],
+  value: ['nation', 'cells', 'value', 'target', 'tags', 'tag-picked'],
   rules: ['rules'],
   changing: ['changing-flat', 'changing'],
+  room: ['room-flat', 'room', 'truffle-tags'],
+  time: ['time'],
 }
-const PICKABLE = ['value', 'rules', 'changing']
+const PICKABLE = ['value', 'rules', 'changing', 'room', 'time']
+// The squares end where the state's lots begin (pipeline: LOTS_FROM_ZOOM is 12), fading over the last zoom.
+const CELLS_UNTIL = 12.5
+// How far a square's height is stretched at each zoom: a 60 m square stands 48 km over the state and nearly true by
+// city zoom, where it hands over to the lots at their own heights.
+const CELL_HEIGHT: ExpressionSpecification = [
+  'interpolate', ['exponential', 1.5], ['zoom'],
+  5, ['*', ['get', 'h'], 800],
+  7.5, ['*', ['get', 'h'], 220],
+  9.5, ['*', ['get', 'h'], 60],
+  11, ['*', ['get', 'h'], 15],
+  12.5, ['*', ['get', 'h'], 4],
+]
 const SEL: ExpressionSpecification = ['boolean', ['feature-state', 'sel'], false]
 const H: ExpressionSpecification = ['to-number', ['get', 'h'], 1]
 // The hunt: the city stands lit, every lot at its height in its use color, but one: the lot to call lies
@@ -217,6 +251,13 @@ const ZONE: ExpressionSpecification = [
 /** Just over the flat lots the county draws on water: unvalued lots sit at 1 m, every Rules tile at 3 m. */
 const waterHeight = (mode: Mode) => (mode === 'rules' ? M.rulesTileHeights.normal + 0.1 : 1.1)
 
+// Time: the slider's year and the sea's rise by then, read from the map's global state (setGlobalStateProperty).
+const T_YEAR: ExpressionSpecification = ['to-number', ['global-state', 'year'], NOW]
+const T_RISE: ExpressionSpecification = ['to-number', ['global-state', 'rise'], 0]
+const T_BUILT: ExpressionSpecification = ['to-number', ['get', 'yb'], 0]
+const TIME_UP: ExpressionSpecification = ['all', ['>', T_BUILT, 0], ['<=', T_BUILT, T_YEAR]]
+const TIME_WET: ExpressionSpecification = ['all', ['has', 's'], ['>=', T_YEAR, NOW], ['<=', ['to-number', ['get', 's'], 99], T_RISE]]
+
 let protocolAdded = false
 
 /** The places a call is made around: the ones named while a lot is under fog. */
@@ -334,7 +375,9 @@ export const Board = forwardRef<BoardHandle, Props>(function Board(props, ref) {
     goToPlace(lon, lat, zoom) {
       const map = mapRef.current
       if (!map) return
-      const opts = { center: [lon, lat] as [number, number], zoom, pitch: M.lotJump.pitch, bearing: M.lotJump.bearing }
+      // A country seen from far out leans back less, so its far side doesn't vanish into the haze.
+      const far = zoom < 5
+      const opts = { center: [lon, lat] as [number, number], zoom, pitch: far ? 30 : M.lotJump.pitch, bearing: far ? 0 : M.lotJump.bearing }
       if (wantsStill()) map.jumpTo(opts)
       else map.flyTo({ ...opts, duration: 1800, essential: false })
     },
@@ -406,7 +449,12 @@ export const Board = forwardRef<BoardHandle, Props>(function Board(props, ref) {
     async readLot(id, at) {
       const map = mapRef.current
       if (!map) return null
-      if (!map.getSource(SRC)) await new Promise((r) => map.once('idle', r))
+      // A lot link opens before the map is ready: the lots source is added only once the style has loaded and
+      // the tile set is open, and the map then sets its first camera. Waiting on 'idle' was not enough (the
+      // empty style is idle first), and a flight started before that camera was cancelled by it, so a link to
+      // a lot outside Palm Beach County stayed over Boca and said "No record yet" (Nov 23).
+      for (let waited = 0; !ready.current && waited < 15_000; waited += 50) await new Promise((r) => setTimeout(r, 50))
+      if (!map.getSource(SRC)) return null
       const find = () => map.querySourceFeatures(SRC, { sourceLayer: 'labels', filter: ['==', ['get', 'id'], id] })[0]
       // Wait for the tiles under the lot, checking as each one arrives, for up to eight seconds.
       const settle = () =>
@@ -428,8 +476,10 @@ export const Board = forwardRef<BoardHandle, Props>(function Board(props, ref) {
         })
       let f = find()
       if (!f && at) {
-        // Details ride on the label points, which are in the tiles from zoom 15.
-        if (map.getZoom() < 16) fly({ lon: at[0], lat: at[1] })
+        // Details ride on the label points, which are in the tiles from zoom 15. A link to a lot elsewhere in
+        // the state opens on the map's first view, already zoomed in over Boca, so the zoom alone can't say
+        // whether to go: the map also goes when the lot is off screen.
+        if (map.getZoom() < 16 || !map.getBounds().contains(at)) fly({ lon: at[0], lat: at[1] })
         f = await settle()
       }
       if (!f) return null
@@ -463,7 +513,8 @@ export const Board = forwardRef<BoardHandle, Props>(function Board(props, ref) {
         // Tags snap in and out instead of ghosting through a slow fade.
         fadeDuration: 90,
         // Far enough out to see the whole state.
-        minZoom: 5.5,
+        // Far enough out to see the whole country, its tracts standing at their land value per acre.
+        minZoom: 3,
         maxZoom: 19.5,
         style: {
           version: 8,
@@ -509,7 +560,10 @@ export const Board = forwardRef<BoardHandle, Props>(function Board(props, ref) {
       // are the gaps between them), road and town names sit on top.
       const [lots, base] = await Promise.all([vectorSource('lots', live.current.tilesUrl), vectorSource('base', live.current.basemapUrl)])
       map.addSource(SRC, { ...lots, promoteId: { lots: 'id', labels: 'id' } })
+      map.setGlobalStateProperty('year', live.current.year ?? NOW)
+      map.setGlobalStateProperty('rise', live.current.rise ?? 0)
       map.addSource(BASE, base)
+      if (live.current.nationUrl) map.addSource(NATION, await vectorSource('nation', live.current.nationUrl))
       // Water in its own quiet tint, never the civic blue. The county draws rivers and lakes as lots too, and
       // files them under a civic use, so the water lies just over those flat lots (they sit at 1 m, or 3 m in
       // Rules) and the Intracoastal reads as water, not as one giant park.
@@ -538,6 +592,45 @@ export const Board = forwardRef<BoardHandle, Props>(function Board(props, ref) {
       for (const [name, opts] of [['pill', pillImage(color.card, 0.92)], ['pill-ink', pillImage(color.truffle, 1)], ['pin-ink', pinImage(color.truffle)]] as const) {
         map.addImage(name, opts.image, opts.options)
       }
+      // Zoomed out over the state the lots are summed into squares (pipeline/truffle/tiles.py make_cells): each
+      // stands at the land value per acre of everything in it, in the color of the use covering most of its ground.
+      // A square is kilometers wide, so its height is stretched further the further out the map is, or the state
+      // would lie flat; the squares give way to the lots themselves at county zoom. Only the state's tiles carry them.
+      // The whole country, one census tract at a time (pipeline/truffle/nation.py): what an acre of land under
+      // single-family homes is worth, FHFA's land price carried to the latest year by the tract's house price index,
+      // in the homes' yellow on the same stretched heights as the state's squares. It gives way to lots where the
+      // map has them: the states with statewide lots, or the county the Boca lots stand in.
+      if (map.getSource(NATION)) {
+        const covers = live.current.covers ?? ['12099']
+        const hide: ExpressionSpecification = ['!', ['any', ...covers.map((c): ExpressionSpecification => ['==', ['slice', ['get', 'id'], 0, c.length], c])]]
+        map.addLayer({
+          id: 'nation',
+          type: 'fill-extrusion',
+          source: NATION,
+          'source-layer': 'tracts',
+          maxzoom: CELLS_UNTIL,
+          filter: hide,
+          paint: {
+            'fill-extrusion-color': useColor.homes,
+            'fill-extrusion-height': CELL_HEIGHT,
+            'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], CELLS_UNTIL - 0.9, 1, CELLS_UNTIL - 0.1, 0],
+            'fill-extrusion-vertical-gradient': true,
+          },
+        })
+      }
+      map.addLayer({
+        id: 'cells',
+        type: 'fill-extrusion',
+        source: SRC,
+        'source-layer': 'cells',
+        maxzoom: CELLS_UNTIL,
+        paint: {
+          'fill-extrusion-color': USE,
+          'fill-extrusion-height': CELL_HEIGHT,
+          'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], CELLS_UNTIL - 0.9, 1, CELLS_UNTIL - 0.1, 0],
+          'fill-extrusion-vertical-gradient': true,
+        },
+      })
       map.addLayer({
         id: 'value',
         type: 'fill-extrusion',
@@ -584,6 +677,46 @@ export const Board = forwardRef<BoardHandle, Props>(function Board(props, ref) {
             ['==', ['get', 'c'], 1], M.westBocaHeights.added2023on,
             M.westBocaHeights.older,
           ],
+          'fill-extrusion-vertical-gradient': true,
+        },
+      })
+      // Room to grow: the grammar of Changing. Business lots and empty land whose buildings are worth 3/4 of the land
+      // or less (lib/room.ts, the tiles' g flag) stand at their land value per acre in the color of their use; every
+      // other lot lies flat, homes among them.
+      map.addLayer({
+        id: 'room-flat',
+        type: 'fill',
+        source: SRC,
+        'source-layer': 'lots',
+        layout: { visibility: 'none' },
+        filter: ['!=', ['get', 'g'], 1],
+        paint: { 'fill-color': useColor.vacant, 'fill-outline-color': color.paper },
+      })
+      map.addLayer({
+        id: 'room',
+        type: 'fill-extrusion',
+        source: SRC,
+        'source-layer': 'lots',
+        layout: { visibility: 'none' },
+        paint: {
+          'fill-extrusion-color': ['case', SEL, color.truffle, ['==', ['get', 'g'], 1], USE, useColor.vacant],
+          'fill-extrusion-height': ['case', ['==', ['get', 'g'], 1], ['get', 'h'], SEL, M.westBocaHeights.added2023on, M.westBocaHeights.older],
+          'fill-extrusion-vertical-gradient': true,
+        },
+      })
+      // Time (lib/time.ts): a building stands from the year the state's roll says it went up, at its land value per
+      // acre in the color of its use; buildings not yet up, and land with no building on the roll, lie flat. From now
+      // on, a lot the sea reaches at high tide on the chosen scenario lies flat in the color of water. The year and the
+      // sea are global state, so the slider repaints the lots without touching the tiles.
+      map.addLayer({
+        id: 'time',
+        type: 'fill-extrusion',
+        source: SRC,
+        'source-layer': 'lots',
+        layout: { visibility: 'none' },
+        paint: {
+          'fill-extrusion-color': ['case', SEL, color.truffle, TIME_WET, color.water, TIME_UP, USE, useColor.vacant],
+          'fill-extrusion-height': ['case', TIME_WET, waterHeight('time'), TIME_UP, H, SEL, M.westBocaHeights.added2023on, M.westBocaHeights.older],
           'fill-extrusion-vertical-gradient': true,
         },
       })
@@ -699,6 +832,19 @@ export const Board = forwardRef<BoardHandle, Props>(function Board(props, ref) {
         layout: tagLayout,
         paint: { 'text-color': color.truffle },
       })
+      // Room: a truffle (room to grow, in a place the truffle call puts in its state's top tenth for the next three
+      // years, lib/truffles.ts) says so on its tile, from city zoom in.
+      map.addLayer({
+        id: 'truffle-tags',
+        type: 'symbol',
+        source: SRC,
+        'source-layer': 'labels',
+        minzoom: 13,
+        filter: ['==', ['get', 'tf'], 1],
+        // The card pill of a value tag, not the picked lot's brown one: truffle brown stays the lot you picked.
+        layout: { ...tagLayout, 'text-field': 'Truffle', 'text-font': ['Gabarito Bold'], visibility: 'none' },
+        paint: { 'text-color': color.truffle },
+      })
       map.addLayer({
         id: 'tag-picked',
         type: 'symbol',
@@ -792,22 +938,58 @@ export const Board = forwardRef<BoardHandle, Props>(function Board(props, ref) {
         const n = String(f.properties?.n ?? '')
         const use = useLegend.find((u) => u.key === useCode[String(f.properties?.u)])?.label ?? 'Other'
         const b = document.createElement('b')
-        b.textContent = n ? `${tileMoney(n)} an acre` : 'Not valued'
+        // The tile's label is left off under $50K an acre; a lot standing above the 1 m floor is valued all the same.
+        b.textContent = n ? `${tileMoney(n)} an acre` : Number(f.properties?.h ?? 0) > 1 ? UNDER_LABEL : 'Not valued'
         const line = document.createElement('span')
         line.textContent = use
         t.replaceChildren(b, line)
         t.style.transform = `translate(${e.point.x + 14}px, ${e.point.y + 14}px)`
         t.style.opacity = '1'
       })
+      // A tract says what an acre of its homes' land is worth and where the truffle call puts it; on touch, a tap shows it.
+      const tractTip = (e: MapLayerMouseEvent) => {
+        const t = tip.current
+        const f = e.features?.[0]
+        if (!t || live.current.hunt || !f) return
+        const n = String(f.properties?.n ?? '')
+        const tq = Number(f.properties?.tq ?? 0)
+        const b = document.createElement('b')
+        // Every tract on the layer is valued (nation.py); only its label is left off under $50K an acre.
+        b.textContent = n ? `${tileMoney(n)} an acre` : UNDER_LABEL
+        const line = document.createElement('span')
+        line.textContent = 'Land under homes, this census tract'
+        const call = document.createElement('span')
+        call.textContent = tq ? `Truffle call: ${tenthWords(tq)} of its state` : 'No truffle call here'
+        t.replaceChildren(b, line, call)
+        t.style.transform = `translate(${e.point.x + 14}px, ${e.point.y + 14}px)`
+        t.style.opacity = '1'
+      }
+      if (map.getLayer('nation')) {
+        map.on('mousemove', 'nation', (e: MapLayerMouseEvent) => fine && tractTip(e))
+        map.on('click', 'nation', (e: MapLayerMouseEvent) => {
+          if (fine || map.queryRenderedFeatures(e.point, { layers: PICKABLE.filter((l) => map.getLayer(l)) }).length) return
+          tractTip(e)
+        })
+      }
+      const clear = () => {
+        if (tip.current && tip.current.style.opacity !== '0') tip.current.style.opacity = '0'
+      }
       const hide = () => {
-        if (fine && tip.current && tip.current.style.opacity !== '0') tip.current.style.opacity = '0'
+        if (fine) clear()
       }
       map.on('mouseleave', 'value', hide)
-      map.on('movestart', hide)
+      if (map.getLayer('nation')) map.on('mouseleave', 'nation', hide)
+      // A tapped tract's box stays put until the map moves or a tap lands off the tract; a pointer's follows it.
+      map.on('movestart', clear)
+      map.on('click', (e: MapMouseEvent) => {
+        if (fine || !map.getLayer('nation')) return
+        if (!map.queryRenderedFeatures(e.point, { layers: ['nation'] }).length) clear()
+      })
       let drawn = false
       map.on('idle', () => {
         tidyTags(map)
         reportVisible(map)
+        reportPlace(map)
         if (!drawn && map.queryRenderedFeatures({ layers: PICKABLE.filter((l) => map.getLayer(l)) }).length) {
           drawn = true
           live.current.onDrawn?.()
@@ -854,12 +1036,53 @@ export const Board = forwardRef<BoardHandle, Props>(function Board(props, ref) {
       if (seen.has(id)) continue
       seen.add(id)
       if (layer === 'changing' && f.properties?.c !== 1) continue
+      if (layer === 'room' && f.properties?.g !== 1) continue
       out.push({ id, x: 0, y: 0 })
       if (out.length >= M.tagsMax) break
     }
     live.current.onVisible(out.map((o) => o.id))
   }
 
+
+  // With the whole state in the tiles the map can be anywhere, and the overview said Downtown Boca Raton over
+  // Miami. It now names the nearest town, village or neighborhood label to the center, read from the map's own
+  // place names and weighted so bigger places reach further (PLACE_WEIGHT; about 8 km for a neighborhood);
+  // within 4 km of downtown Boca it keeps its default title, and with no name near (or zoomed out past zoom 9) it
+  // names the state on screen, or the nearest one the map holds.
+  function reportPlace(map: MapLibre) {
+    const c = map.getCenter().toArray() as [number, number]
+    if (meters(c, M.value.center as [number, number]) < 4000) return live.current.onPlace?.(null)
+    // Out at county or state zoom no one town is what's on screen. Out at the country, the country; elsewhere the
+    // state of the tract under the center when the map has one, else the nearest state with lots.
+    if (map.getZoom() < 5) return live.current.onPlace?.(COUNTRY.name)
+    // The state most of the tracts around the center belong to; with none (the sea, or no tracts measured), the
+    // nearest state with lots if the center is in it, else the country.
+    let state: string = COUNTRY.name
+    if (map.getLayer('nation')) {
+      const p = map.project(c)
+      const seen = new Map<string, number>()
+      for (const f of map.queryRenderedFeatures([[p.x - 60, p.y - 60], [p.x + 60, p.y + 60]], { layers: ['nation'] })) {
+        const st = String(f.properties?.st ?? '')
+        seen.set(st, (seen.get(st) ?? 0) + 1)
+      }
+      const top = [...seen].sort((a, b) => b[1] - a[1])[0]?.[0]
+      if (top && STATE_NAMES[top]) state = STATE_NAMES[top]
+    }
+    if (state === COUNTRY.name && stateAt(c[0], c[1])) state = nearestState(c[0], c[1])
+    if (map.getZoom() < 9) return live.current.onPlace?.(state)
+    let best: string | null = null
+    let bestM = 7200
+    if (map.getSource(BASE)) {
+      for (const f of map.querySourceFeatures(BASE, { sourceLayer: 'places' })) {
+        const name = f.properties?.name
+        const w = PLACE_WEIGHT[String(f.properties?.kind)]
+        if (typeof name !== 'string' || !w) continue
+        const d = meters(c, (f.geometry as GeoJSON.Point).coordinates as [number, number]) * w
+        if (d < bestM) [best, bestM] = [name, d]
+      }
+    }
+    live.current.onPlace?.(best ?? state)
+  }
 
   function valueColor(hunt: boolean): ExpressionSpecification {
     return hunt ? ['case', FOG, color.line, SEL, color.truffle, USE] : ['case', SEL, color.truffle, USE]
@@ -972,14 +1195,17 @@ export const Board = forwardRef<BoardHandle, Props>(function Board(props, ref) {
     map.dragPan.enable(reduced ? { maxSpeed: 0, deceleration: 1e9, linearity: 0 } : {})
   }
 
-  function applyMode(map: MapLibre, mode: Mode, first: boolean) {
+  /** Shows a view's layers and, unless a lot stays open through the change, moves to the view's camera. A tab
+   * switch closes the lot in the same update; a lot link that names a view (/lot/..?view=rules) keeps its lot, so the
+   * camera stays on it (Nov 24: Rules, Changing and Room all flew back to their default spot and lost the lot). */
+  function applyMode(map: MapLibre, mode: Mode, first: boolean, keepCamera = false) {
     for (const [m, ids] of Object.entries(LAYERS)) for (const id of ids) map.setLayoutProperty(id, 'visibility', m === mode ? 'visible' : 'none')
     map.setFilter('marks', ['==', ['get', 'mode'], live.current.hunt ? '' : mode])
     map.setPaintProperty('water', 'fill-extrusion-height', waterHeight(mode))
     const p = live.current
     const phone = onPhone()
     const duration = first || wantsStill() ? 0 : T.motion.cameraMs
-    if (first && (p.initialLot || p.hunt)) return
+    if ((first && (p.initialLot || p.hunt)) || keepCamera) return
     if (mode === 'changing') {
       // The bounds are label points; widen them a quarter so whole lots and their streets show.
       const [w0, s0, e0, n0] = p.westBounds
@@ -1004,10 +1230,19 @@ export const Board = forwardRef<BoardHandle, Props>(function Board(props, ref) {
 
   useEffect(() => {
     const map = mapRef.current
-    if (map && ready.current) applyMode(map, props.mode, false)
+    if (map && ready.current) applyMode(map, props.mode, false, live.current.pickedId !== null)
+    // A box left from the last view would describe a map that is no longer drawn.
+    if (tip.current) tip.current.style.opacity = '0'
     // The apply functions read the map and props through refs, so only the prop that changed matters.
      
   }, [props.mode])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !ready.current) return
+    map.setGlobalStateProperty('year', props.year ?? NOW)
+    map.setGlobalStateProperty('rise', props.rise ?? 0)
+  }, [props.year, props.rise])
 
   useEffect(() => {
     const map = mapRef.current

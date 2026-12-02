@@ -15,7 +15,7 @@ describe('the pull request checks', () => {
     expect(inCi, 'ci.yml runs them in another order').toEqual([...inCi].sort((a, b) => a - b))
   })
 
-  it('pin every action to a full commit', () => {
+  it('pin every action to a full commit, as pull.yml does', () => {
     const uses = [...ci.matchAll(/uses: ([^\s]+)/g)].map((m) => m[1]!)
     expect(uses.length).toBeGreaterThan(0)
     expect(uses.filter((u) => !/@[0-9a-f]{40}$/.test(u))).toEqual([])

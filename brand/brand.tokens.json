@@ -1,0 +1,46 @@
+{
+  "color": {
+    "$type": "color",
+    "truffle": { "$value": { "colorSpace": "srgb", "components": [0.1647, 0.1176, 0.0902], "hex": "#2A1E17" } },
+    "paper": { "$value": { "colorSpace": "srgb", "components": [0.949, 0.9294, 0.8902], "hex": "#F2EDE3" } },
+    "homes": { "$value": { "colorSpace": "srgb", "components": [0.9569, 0.7725, 0.2588], "hex": "#F4C542" } }
+  },
+  "$extensions": {
+    "com.skirberg.brand-kit": {
+      "name": "Truffle",
+      "slug": "truffle",
+      "mark": "brand/mark.svg",
+      "small": [
+        { "mark": "brand/mark-16.svg", "below": 17 },
+        { "mark": "brand/mark-32.svg", "below": 33 }
+      ],
+      "icon": { "markSize": 0.6000700378417969, "offset": [0.023000717163085938, -0.00350189208984375] },
+      "favicon": { "radius": 0.2237, "svgPx": 1024 },
+      "colorways": {
+        "default": { "ground": "{color.truffle}", "roles": { "cap": "{color.homes}", "stem": "{color.paper}" } },
+        "light": { "ground": "{color.paper}", "roles": { "cap": "{color.truffle}", "stem": "{color.truffle}" } }
+      },
+      "markColorway": "light",
+      "targets": {
+        "app/icon.svg": "web/icon.svg",
+        "app/favicon.ico": "web/favicon.ico",
+        "app/apple-icon.png": "web/apple-touch-icon.png",
+        "public/icon-maskable-192.png": "web/icon-192.png",
+        "public/icon-maskable-512.png": "web/icon-mask.png",
+        "public/icon-maskable.svg": "icon/truffle-icon-default.svg",
+        "brand/icon.svg": "web/icon.svg",
+        "brand/icon-square.svg": "icon/truffle-icon-default.svg",
+        "brand/favicon.ico": "web/favicon.ico",
+        "brand/icon-180.png": "web/apple-touch-icon.png",
+        "brand/icon-512.png": "web/icon-512.png",
+        "brand/icon-1024.png": "icon/truffle-icon-default.png"
+      },
+      "notes": [
+        "The t is homes yellow and paper on truffle brown (default); the gap between the cap and the stem is part of the drawing and stays in every file, one-colour ones included.",
+        "light is the colour logo's colourway: the t in truffle brown on paper. The reversed logo (paper with a yellow cap, for dark grounds) is the default icon.",
+        "Tab icons at 16 and 32 px use their own hinted drawings (brand/mark-16.svg, brand/mark-32.svg): the t a quarter larger, the cap edge and stem on whole pixels, at least a pixel under the cap. 48 px and up, and the SVG favicon, use the t as drawn.",
+        "The t already sits inside the maskable safe circle, so the maskable icon is the full-bleed tile. The plain install icons (public/icon-192.png, icon-512.png) are the rounded tile, drawn by scripts/brand.mjs."
+      ]
+    }
+  }
+}

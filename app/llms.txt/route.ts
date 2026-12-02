@@ -5,9 +5,11 @@ import { SITE } from '@/lib/site'
 // /llms.txt: what Truffle is and how to read its numbers, for AI assistants. Built from the same summary
 // the map reads, so the sources and pull dates match the site. Never names a lot, an owner or a home.
 export async function GET() {
-  const { pulls, coverage } = await getSummary()
-  const covered =
-    coverage === 'county'
+  const { pulls, coverage, statewide } = await getSummary()
+  const states = [pulls.some((p) => p.key === 'parcels_florida') && 'Florida', pulls.some((p) => p.key === 'parcels_washington') && 'Washington'].filter(Boolean)
+  const covered = statewide
+    ? `every lot in ${states.join(' and ')}, with Palm Beach County, Florida in the most detail (zoning, walk reach and address search)`
+    : coverage === 'county'
       ? 'Palm Beach County, Florida, starting with Downtown Boca Raton and West Boca'
       : 'Downtown Boca Raton and West Boca, Florida'
   const text = [
@@ -22,6 +24,8 @@ export async function GET() {
     `- [Value](${SITE}/value): land value per acre for every lot, with its use`,
     `- [Rules](${SITE}/rules): what the city’s zoning lets each lot in Downtown Boca Raton be`,
     `- [Changing](${SITE}/changing): West Boca lots added to the county map since 2023`,
+    `- [Room to grow](${SITE}/room): business lots and empty land whose buildings are worth three quarters of the land or less, the line Snohomish County uses for land likely to be rebuilt; homes are never counted`,
+    `- [Time](${SITE}/time): every building rising in the year the state's roll says it went up, then NOAA's 2022 sea level paths to 2150 and the lots each one puts under water at high tide`,
     '',
     '## How it’s built',
     '',

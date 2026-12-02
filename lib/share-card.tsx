@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { color } from '@/lib/tokens'
 
-// The share card for a view: the real lots drawn behind (brand/share/*.svg),
+// The share card for a view: the real lots drawn behind (brand/share/*.svg, from scripts/share-art.mjs),
 // paper coming in from the left under the words, the wordmark and the address. 1200 by 630, the size every
 // network and messaging app reads.
 export const cardSize = { width: 1200, height: 630 }
@@ -27,7 +27,7 @@ async function inputs(art: Art | null) {
   const [logo, bg, ...faces] = await Promise.all([
     files.wordmark().then(dataUri),
     art ? files[art]().then(dataUri) : Promise.resolve(null),
-    // next/og needs TTF, not woff2: these are cut from the same Gabarito source as the page's woff2.
+    // next/og needs TTF, not woff2: type/build.py writes these from the same Gabarito source.
     ...(['Medium', 'Bold', 'ExtraBold'] as const).map((style) => readFile(join(process.cwd(), 'assets', 'fonts', `Gabarito-${style}.ttf`)).then((b) => b.toString('base64'))),
   ])
   return { logo, bg, faces }

@@ -1,5 +1,4 @@
-// The numbers Truffle shows. The pipeline that writes the records computes the same ones; tests hold them to
-// Mizner Plaza.
+// The numbers Truffle shows. pipeline/truffle/numbers.py computes the same ones; tests hold both to lot 282.
 
 /** min(60, 3 + 46 * sqrt(v / 16,000,000)) meters; unvalued lots sit at 1 m. */
 export function heightM(valuePerAcre: number): number {

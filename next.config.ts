@@ -7,7 +7,7 @@ import type { NextConfig } from 'next'
 // this site and the Blob store the pull writes tiles to; nothing may embed the site except itself and
 // samikirberg.com, which shows it live on its page; no plugins, no other base, forms post here only.
 // Vercel's analytics load from this site's own /_vercel paths. Preview deployments also allow Vercel's
-// comment toolbar.
+// comment toolbar. DECISIONS.md, Security headers.
 const preview = process.env.VERCEL_ENV === 'preview'
 const dev = process.env.NODE_ENV === 'development'
 const csp = [
@@ -40,7 +40,7 @@ const nextConfig: NextConfig = {
   // Lot pages render on first visit and stay cached until the next data pull (cache tag "pull").
   cacheComponents: true,
   // Lot pages await their params outside any Suspense boundary, so a first visit renders the whole page
-  // (address, value, reasons as text) and Next stores it per URL.
+  // (address, value, reasons as text) and Next stores it per URL. See DECISIONS.md.
   partialPrefetching: false,
   reactStrictMode: true,
   poweredByHeader: false,

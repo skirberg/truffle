@@ -6,8 +6,7 @@ import type { Lot } from '@/lib/types'
 
 // The front door's picker: a lot a person can see and reason about, never a sliver with an absurd number.
 // tests/fixtures/downtown-tile-lots.json is what the map had drawn over downtown on Nov 11 (id, middle,
-// millions an acre, height, shorter side), kept to the lots that aren't homes; the records are the committed
-// sample.
+// millions an acre, height, shorter side); the records are the committed snapshot.
 const tiles = JSON.parse(readFileSync('tests/fixtures/downtown-tile-lots.json', 'utf8')) as TileLot[]
 const snap = JSON.parse(gunzipSync(readFileSync('data/snapshot.json.gz')).toString()) as { lots: Lot[] }
 const records: CallRecord[] = snap.lots.map((l) => ({ id: l.id, vpa: l.vpa, acres: l.acres, use: l.use, use_text: l.use_text, kind: l.kind, name: l.name }))
@@ -17,7 +16,7 @@ const cam = { bearing: -35, pitch: 58 }
 const stGregorys: [number, number] = [-80.083026, 26.351912]
 const ST_GREGORYS = '06434720240030080'
 const miznerPark: [number, number] = [-80.0845, 26.3555]
-const SLIVER = '06434729060090011' // 200 S Federal Hwy: 0.038 acres at $104M an acre
+const SLIVER = '06434729060090011' // 200 S Federal Hwy: one of two pieces of a parcel, once read as 0.038 acres at $104M an acre
 
 /** The same shuffle every run. */
 const seeded = (seed: number) => () => {
@@ -54,11 +53,14 @@ describe('what the records have to say', () => {
   it('turns down a sliver, however sane its number', () => {
     expect(callable({ median: 6 }, { id: 'a', vpa: 6_000_000, acres: 0.04 })).toBe(false)
   })
-  it('turns down the review’s lot: 200 S Federal Hwy, 0.04 acres at $104M an acre', () => {
+  it('reads the review’s lot as the parcel it is: 200 S Federal Hwy, once 0.04 acres at $104M an acre', () => {
+    // Its $104M was the whole parcel's land over one piece's acres. Every piece now carries the parcel's acres and
+    // value per acre (settle_pieces in the pipeline, Nov 24); the sliver of a piece is still too small for the map's
+    // picker, which takes lots 20 to 150 m across.
     const r = byId.get(SLIVER)!
-    expect(r.acres).toBeLessThan(CALLABLE.minAcres)
-    expect(r.vpa).toBeGreaterThan(CALLABLE.maxVpa)
-    expect(callable({ median: null }, r)).toBe(false)
+    expect(r.acres).toBeCloseTo(0.512, 3)
+    expect(r.vpa).toBeLessThan(CALLABLE.maxVpa)
+    expect(byId.get(`${SLIVER}-2`)).toMatchObject({ acres: r.acres, vpa: r.vpa })
   })
   it('turns down a value past the top of the height scale, nominal land, a park-sized lot and a lot with no record', () => {
     expect(callable({ median: null }, { id: 'a', vpa: 30_000_000, acres: 0.3 })).toBe(false)

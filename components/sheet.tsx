@@ -15,6 +15,7 @@ export function PhoneSheet({
   search,
   children,
   expanded,
+  settle = 0,
   peek: peekProp = PEEK,
   fit = false,
   above,
@@ -22,6 +23,9 @@ export function PhoneSheet({
   search: React.ReactNode
   children: React.ReactNode
   expanded: boolean
+  /** Counts the results chosen in search. Searching raised the sheet over the keyboard; each choice lowers it
+   * again, to half for a lot and to the peek for a place, so the map it flew to is in view. */
+  settle?: number
   /** The lowest stop. The hunt's front door sets it to fit its prompt and search. */
   peek?: string
   /** Fit the lowest stop to the content: it ends 16 px (the sheet's padding) under the block marked
@@ -100,6 +104,11 @@ export function PhoneSheet({
   if (expanded !== wasExpanded) {
     setWasExpanded(expanded)
     if (expanded && snap !== FULL) setSnap(HALF)
+  }
+  const [lastSettle, setLastSettle] = useState(settle)
+  if (settle !== lastSettle) {
+    setLastSettle(settle)
+    setSnap(expanded ? HALF : peek)
   }
   // The hunt's own peek holds the call; once a new lot is up for a call the sheet goes back down to it. After
   // the drawer has settled from the tap that asked for it, which it does by setting its own stop again.

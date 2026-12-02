@@ -1,10 +1,14 @@
-// Draws every brand file from two sources: the mark's construction, drawn here with true arcs, and the
-// wordmark (brand/wordmark.svg), kept exactly as drawn and only recolored. Colors come from brand/tokens.json;
-// the board in the banners comes from the lots the map serves (scripts/board-art.mjs). Out of it come the
-// site's icons and the brand kit in public/brand/, the files /brand offers. The art behind the share cards
-// (brand/share/*.svg) is committed as drawn and read from there. Change the construction, the wordmark or a
-// token once and every file follows: the build runs this first (prebuild), and tests/brand.test.ts fails when
-// a committed file is not what this draws.
+// Draws every brand file from two sources: the mark's construction (handoff/brand/wordmark-construction.svg),
+// drawn here with true arcs, and the wordmark (brand/wordmark.svg), kept exactly as drawn and only recolored.
+// The site's icons (the tab icon, favicon.ico, the iPhone and maskable icons) and brand/icon*.svg, icon-*.png and
+// favicon.ico come from the icon kit instead: scripts/brand-kit.mjs draws them from brand/mark.svg (this
+// construction's paths, copied exactly; tests/brand.test.ts holds the two together) and brand/brand.tokens.json,
+// and writes them as its targets, so the site and public/brand/kit/ cannot differ. `npm run brand` runs it first;
+// this reads what it wrote. Colors come from brand/tokens.json; the board in the banners and share cards comes
+// from the lots the map serves (scripts/board-art.mjs). Out of it come the share cards' art and the brand kit in
+// public/brand/, the files /brand offers. Change the construction, the wordmark or a token once and every file
+// follows: the build runs this first (prebuild), and tests/brand.test.ts fails when a committed file is not
+// what this draws.
 // Run: npm run brand
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
@@ -14,11 +18,12 @@ import { crc32, deflateRawSync } from 'node:zlib'
 import sharp from 'sharp'
 import tokens from '../brand/tokens.json' with { type: 'json' }
 import { USE, draw, drawView, readLots } from './board-art.mjs'
+import { shareArt } from './share-art.mjs'
 import { pairs, ratio } from './contrast.mjs'
 import { COLOR_ROWS, dtcgText } from './tokens.mjs'
 
 // The lot /built follows, which its share card stands in truffle brown (tests/brand.test.ts holds the two together).
-export const MIZNER_PLAZA = '06434720280000070'
+export { MIZNER_PLAZA } from './share-art.mjs'
 
 const C = tokens.color
 const BROWN = C.truffle
@@ -46,7 +51,7 @@ export function markPaths(cx, cy, s, gap = G.top - G.xh) {
 
 // The icon keeps the placement the brand files have always had: cap center at (48.7, 38.3) in a 100 box,
 // which leaves the cap's height clear on every side.
-const ICON = { cx: 48.7, cy: 38.3, s: 18.3 / 215 }
+export const ICON = { cx: 48.7, cy: 38.3, s: 18.3 / 215 }
 // iOS and Android round the corners themselves; the browser icon carries its own.
 const ROUND = 22.37
 
@@ -71,29 +76,10 @@ function raster(svg, w, h, { background } = {}) {
   return img.png({ compressionLevel: 9 }).toBuffer()
 }
 
-/** An .ico that holds PNGs, which every current browser reads. */
-function ico(images) {
-  const head = Buffer.alloc(6 + 16 * images.length)
-  head.writeUInt16LE(0, 0)
-  head.writeUInt16LE(1, 2)
-  head.writeUInt16LE(images.length, 4)
-  let offset = head.length
-  images.forEach(({ size, data }, i) => {
-    const e = 6 + 16 * i
-    head.writeUInt8(size >= 256 ? 0 : size, e)
-    head.writeUInt8(size >= 256 ? 0 : size, e + 1)
-    head.writeUInt16LE(1, e + 4)
-    head.writeUInt16LE(32, e + 6)
-    head.writeUInt32LE(data.length, e + 8)
-    head.writeUInt32LE(offset, e + 12)
-    offset += data.length
-  })
-  return Buffer.concat([head, ...images.map((i) => i.data)])
-}
-
 // Tab icons at 16 and 32 px get their own hinting: the mark a quarter larger, the cap's flat edge and the
 // stem's left edge on whole pixels, and at least one pixel of gap under the cap so it doesn't blur shut.
-function hinted(px) {
+// Their paths are copied into brand/mark-16.svg and brand/mark-32.svg, which the kit draws favicon.ico from.
+export function hinted(px) {
   const unit = 100 / px
   const k = 1.25
   const s = ICON.s * k
@@ -123,7 +109,7 @@ const LOGO = { color: [BROWN, BROWN], reversed: [CREAM, CAP], black: ['#000000',
 const MARK = { color: [BROWN, BROWN], reversed: [CREAM, CAP], black: ['#000000', '#000000'], white: ['#FFFFFF', '#FFFFFF'] }
 
 // The board for the banners: every lot downtown at its height in its use color, and the front door's first lot
-// in truffle brown, the one lot you picked. Never a home: it is an ordinary business lot.
+// in truffle brown, the one lot you picked. Never a home (CLAUDE.md): it is an ordinary business lot.
 const boardStyle = (l) => (l.id === tokens.map.hunt.first ? { h: l.h, colors: [C.truffle, C.truffleSide, C.truffle, C.truffle] } : { h: l.h, colors: USE[l.u] ?? USE.o })
 
 /**
@@ -363,43 +349,29 @@ export async function build({ bundle = false } = {}) {
 
   const rounded = iconSvg()
   const square = iconSvg({ rx: 0 })
-  const favicon = ico([
-    { size: 16, data: await png(hinted(16), 16) },
-    { size: 32, data: await png(hinted(32), 32) },
-    { size: 48, data: await png(rounded, 48) },
-  ])
-  const apple = await png(square, 180)
+  // The icon kit's targets (brand/brand.tokens.json): the tab icon, favicon.ico, the iPhone icon, the maskable
+  // icons (full bleed: the mark sits inside the 80% safe circle already, its farthest point 32.4 from center)
+  // and the brand icon files, each the kit's own bytes.
+  const kitTokens = JSON.parse(await readFile('brand/brand.tokens.json', 'utf8'))['$extensions']['com.skirberg.brand-kit']
+  for (const [target, from] of Object.entries(kitTokens.targets)) put(target, await readFile(`${KIT}/kit/${from}`))
+  // The plain install icons keep their rounded corners (the browser shows them as they are), drawn here.
   const icon192 = await png(rounded, 192)
   const icon512 = await png(rounded, 512)
-  // Maskable: full bleed. The mark sits inside the 80% safe circle already (its farthest point is 32.4 from center).
-  const maskable192 = await png(square, 192)
-  const maskable512 = await png(square, 512)
-  const square1024 = await png(square, 1024)
 
   // Brand files, same shapes and names as ever, drawn with arcs.
-  put('brand/icon.svg', rounded)
-  put('brand/icon-square.svg', square)
   put('brand/mushroom.svg', mushroomSvg(BROWN))
   put('brand/mushroom-on-dark.svg', mushroomSvg(CREAM))
   put('brand/wordmark-on-dark.svg', wordmarkSvg(...LOGO.reversed))
-  put('brand/icon-180.png', apple)
-  put('brand/icon-512.png', await png(square, 512))
-  put('brand/icon-1024.png', square1024)
-  put('brand/favicon.ico', favicon)
-  // The site's icons, picked up by app/ file conventions and app/manifest.ts.
-  put('app/icon.svg', rounded)
-  put('app/apple-icon.png', apple)
-  put('app/favicon.ico', favicon)
+  // The plain install icons, picked up by app/manifest.ts; the rest of the site's icons are the kit's targets above.
   put('public/icon-192.png', icon192)
   put('public/icon-512.png', icon512)
-  put('public/icon-maskable-192.png', maskable192)
-  put('public/icon-maskable-512.png', maskable512)
-  // The same two as vectors, which Chromium installs at any size; the PNGs stay for everything else.
-  put('public/icon-maskable.svg', square)
   put('public/wordmark.svg', WORD)
+  // The cities behind the share cards.
+  const art = shareArt(lots)
+  for (const [path, svg] of Object.entries(art)) put(path, svg)
   // /built opens on its card's art without the card's words: the county's outlines turning into tiles, at twice
   // the card's pixels for sharp screens.
-  put('public/built-board.webp', await sharp(await readFile('brand/share/built.svg'), { density: 144 }).webp({ quality: 82, effort: 6 }).toBuffer())
+  put('public/built-board.webp', await sharp(Buffer.from(art['brand/share/built.svg']), { density: 144 }).webp({ quality: 82, effort: 6 }).toBuffer())
   // The front door's first frame, under the map until it draws.
   for (const f of FIRST_FRAMES) put(f.file, await firstFrame(lots, f))
 
@@ -416,15 +388,15 @@ export async function build({ bundle = false } = {}) {
     kit(`mark/truffle-mark-${name}.svg`, svg)
     for (const s of [64, 128, 256, 512, 1024]) kit(`mark/truffle-mark-${name}-${s}.png`, await png(svg, s))
   }
-  kit('app/favicon.svg', rounded)
-  kit('app/favicon.ico', favicon)
-  kit('app/apple-touch-icon.png', apple)
+  kit('app/favicon.svg', files.get('app/icon.svg'))
+  kit('app/favicon.ico', files.get('app/favicon.ico'))
+  kit('app/apple-touch-icon.png', files.get('app/apple-icon.png'))
   kit('app/icon-192.png', icon192)
   kit('app/icon-512.png', icon512)
-  kit('app/icon-maskable-192.png', maskable192)
-  kit('app/icon-maskable-512.png', maskable512)
-  kit('app/icon-maskable.svg', square)
-  kit('app/icon-1024.png', square1024)
+  kit('app/icon-maskable-192.png', files.get('public/icon-maskable-192.png'))
+  kit('app/icon-maskable-512.png', files.get('public/icon-maskable-512.png'))
+  kit('app/icon-maskable.svg', files.get('public/icon-maskable.svg'))
+  kit('app/icon-1024.png', files.get('brand/icon-1024.png'))
   // Avatars: the tile full bleed, the mark well inside the circle a network crops it to.
   kit('social/avatar-400.png', await png(square, 400))
   kit('social/avatar-800.png', await png(square, 800))

@@ -1,5 +1,5 @@
 // The board as a picture: every lot's outline extruded to its height, at the map's own camera, light from the
-// upper left, use colors from the tokens. The share cards (brand/share/*.svg) and the brand kit's banners
+// upper left, use colors from the tokens. The share cards (scripts/share-art.mjs) and the brand kit's banners
 // (scripts/brand.mjs) both draw from here, from the same tiles the map serves (data/tiles/lots.pmtiles), so a
 // new pull or a new color reaches every picture with no hand redraw.
 import { open } from 'node:fs/promises'

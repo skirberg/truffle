@@ -20,8 +20,8 @@ export const metadata: Metadata = {
   alternates: { canonical: '/built' },
 }
 
-// Set like /brand, shorter: a heading per section, then the pictures and a few labeled facts, no paragraphs.
-// Every number is read from the records or the installed packages at build,
+// Set like /brand, shorter: a heading per section, then the pictures and a few labeled facts, no paragraphs
+// (Sami, Nov 22: no useless text). Every number is read from the records or the installed packages at build,
 // so the page can't name a version or a date the site no longer has.
 
 const H2 = 'text-fluid-heading font-extrabold leading-[1.08] tracking-[-0.03em] text-balance'
@@ -48,7 +48,7 @@ const STACK: { what: string; why: string; out?: true }[] = [
   { what: 'A static export', why: 'Can’t hold every lot', out: true },
 ]
 
-const ORDER = ['parcels', 'parcels_florida', 'zoning_boca', 'zoning_county', 'streets']
+const ORDER = ['parcels', 'parcels_florida', 'parcels_washington', 'zoning_boca', 'zoning_county', 'streets']
 const rank = (key: string) => (ORDER.includes(key) ? ORDER.indexOf(key) : ORDER.length)
 /** What a source's rows are. */
 const UNIT: Record<string, string> = { zoning_boca: 'districts', zoning_county: 'districts' }
@@ -62,7 +62,7 @@ const CHECKS: [string, string][] = [
   ['When', 'Every pull request'],
 ]
 
-// The pull's own privacy test holds the second list out of the request.
+// The pull's privacy test (pipeline/tests/test_rules.py) holds the second list out of the request.
 const ASKED = ['Parcel number', 'Address', 'Town', 'Acres', 'Land value', 'Building value', 'Use', 'Condo', 'Year added', 'Neighborhood']
 const NEVER = ['Owner names', 'Mailing addresses', 'Homestead', 'Exemptions', 'Sales']
 

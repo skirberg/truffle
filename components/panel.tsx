@@ -7,10 +7,14 @@ import { count, money } from '@/lib/numbers'
 import { lotTitle, pulledWhen, reasons, sourceLine, sourcesFor, usedToday, whatItIs } from '@/lib/copy'
 import type { Lot, Pull, Summary } from '@/lib/types'
 import type { Mode } from './board'
+import { buildingToLand, hasRoom, ROOM_LINE } from '@/lib/room'
 import { Skyline } from './skyline'
 import { CardHeader, CloseIcon, Group, RoundButton, Rows, ShareIcon } from './card'
 import { Chevron } from './hunt'
 import { CountBar, HeightKey, Reach, SplitBar, UseTiles } from './pictures'
+import { TimeLot, TimeOverview, type TimeState } from './time-panel'
+import { TenthRow, TrufflesRecord } from './truffle-call'
+import { isStateLot, VALUE_PULLS } from '@/lib/state-lots'
 
 export type PanelState =
   | { kind: 'overview' }
@@ -26,12 +30,16 @@ type Props = {
   onBack: () => void
   /** A town picked from search: the overview and the way back name it instead of downtown. */
   where?: string | null
+  /** Time: the slider's year, NOAA's path and the play button. */
+  time?: TimeState
+  /** Fly out to the whole country. */
+  onCountry?: () => void
 }
 
-const back: Record<Mode, string> = { value: 'Downtown Boca Raton', rules: 'All rules', changing: 'West Boca' }
+const back: Record<Mode, string> = { value: 'Downtown Boca Raton', rules: 'All rules', changing: 'West Boca', room: 'Room to grow', time: 'Time' }
 const closeLabel = (mode: Mode, where: string | null) => `Close, back to ${mode === 'value' && where ? where : back[mode]}`
 
-export function PanelBody({ mode, state, summary, mapFailed, onBack, where = null }: Props) {
+export function PanelBody({ mode, state, summary, mapFailed, onBack, where = null, time, onCountry }: Props) {
   return (
     <>
       {mapFailed && (
@@ -40,7 +48,7 @@ export function PanelBody({ mode, state, summary, mapFailed, onBack, where = nul
         </p>
       )}
       {state.kind === 'overview' ? (
-        <Overview mode={mode} summary={summary} where={where} />
+        <Overview mode={mode} summary={summary} where={where} time={time} onCountry={onCountry} />
       ) : (
         <>
           {state.kind === 'loading' && (
@@ -57,7 +65,7 @@ export function PanelBody({ mode, state, summary, mapFailed, onBack, where = nul
             </>
           )}
           {state.kind === 'lot' && (
-            <LotView mode={mode} lot={state.lot} sharing={state.sharing} summary={summary} close={<RoundButton label={closeLabel(mode, where)} onClick={onBack}><CloseIcon /></RoundButton>} />
+            <LotView mode={mode} lot={state.lot} sharing={state.sharing} summary={summary} time={time} close={<RoundButton label={closeLabel(mode, where)} onClick={onBack}><CloseIcon /></RoundButton>} />
           )}
         </>
       )}
@@ -65,13 +73,23 @@ export function PanelBody({ mode, state, summary, mapFailed, onBack, where = nul
   )
 }
 
-function Overview({ mode, summary, where }: { mode: Mode; summary: Summary; where: string | null }) {
+function Overview({ mode, summary, where, time, onCountry }: { mode: Mode; summary: Summary; where: string | null; time?: TimeState; onCountry?: () => void }) {
   const src = (
     <>
       <Source pulls={sourcesFor(null, summary.pulls)} />
       <BrandLink />
     </>
   )
+  // Time: the year, what stands or what the sea has taken by then, the slider and NOAA's paths.
+  if (mode === 'time' && time) {
+    const pulls = summary.pulls.filter((p) => p.key === 'built' || p.key === 'sea' || p.key === 'parcels' || p.key === 'parcels_florida')
+    return (
+      <>
+        <CardHeader title="Time" lines={[]} />
+        <TimeOverview summary={summary} t={time} source={<><Source pulls={pulls} /><BrandLink /></>} />
+      </>
+    )
+  }
   // The key, drawn: tiles in the use colors, and tiles rising with value. The map itself says the rest.
   if (mode === 'value')
     return (
@@ -79,6 +97,21 @@ function Overview({ mode, summary, where }: { mode: Mode; summary: Summary; wher
         <CardHeader title={where ?? 'Downtown Boca Raton'} lines={['Tap a lot to see why.']} />
         <HeightKey low={1_000_000} high={15_000_000} />
         <UseTiles items={useLegend} />
+        {onCountry && where !== 'United States' && (
+          <button
+            type="button"
+            onClick={onCountry}
+            className="flex h-12 w-fit items-center rounded-pill bg-paper px-4 text-ui-small font-bold text-truffle transition-transform duration-(--motion-tap) ease-out active:scale-[0.97]"
+            data-testid="whole-country"
+          >
+            See the whole country
+          </button>
+        )}
+        {where === 'United States' && (
+          <p className="text-ui-small font-medium text-soft">
+            Every census tract FHFA can measure stands at what an acre of land under its homes is worth: FHFA’s land prices, carried to today by each tract’s house price index. Point at one for its truffle call. Lots come in where a state publishes them.
+          </p>
+        )}
         {src}
       </>
     )
@@ -104,6 +137,28 @@ function Overview({ mode, summary, where }: { mode: Mode; summary: Summary; wher
           ))}
         </ul>
         {src}
+      </>
+    )
+  }
+  // Room to grow: the count, what it adds up to, and the key: business lots and empty land standing at their land
+  // value per acre, everything else flat. The line is Snohomish County's (lib/room.ts).
+  if (mode === 'room') {
+    const where = summary.coverage === 'county' ? 'in Palm Beach County' : 'in Downtown Boca Raton and West Boca'
+    return (
+      <>
+        <CardHeader title="Room to grow" lines={[]} />
+        <p className="text-number font-extrabold leading-none tracking-number max-[759px]:text-number-phone" data-testid="room-count">
+          {count(summary.room.lots)}
+          <span className="text-ui-headline font-semibold tracking-normal text-soft"> lots with room</span>
+        </p>
+        <p className="text-ui-body font-medium">
+          {`${count(summary.room.acres)} acres of business land and empty land ${where}, ${money(summary.room.land)} of it, with buildings worth ${Math.round(ROOM_LINE * 100)}% of the land or less.`}
+        </p>
+        <UseTiles items={useLegend.filter((u) => u.key === 'biz' || u.key === 'vacant')} flat={{ label: 'The rest, homes included' }} />
+        <p className="text-ui-small font-medium text-soft">The line Snohomish County uses to find land likely to be rebuilt. Homes are never counted.</p>
+        <TrufflesRecord summary={summary} where={where} />
+        <Source pulls={summary.pulls.filter((p) => VALUE_PULLS.has(p.key))} />
+        <BrandLink />
       </>
     )
   }
@@ -139,7 +194,7 @@ function BrandLink() {
   )
 }
 
-function LotView({ mode, lot, sharing, summary, close }: { mode: Mode; lot: Lot; sharing: number | null; summary: Summary; close: React.ReactNode }) {
+function LotView({ mode, lot, sharing, summary, close, time }: { mode: Mode; lot: Lot; sharing: number | null; summary: Summary; close: React.ReactNode; time?: TimeState }) {
   const src = <Source pulls={sourcesFor(lot, summary.pulls)} />
   const actions = (
     <>
@@ -147,6 +202,15 @@ function LotView({ mode, lot, sharing, summary, close }: { mode: Mode; lot: Lot;
       {close}
     </>
   )
+  if (mode === 'time' && time) {
+    return (
+      <>
+        <LotHeading lot={lot} actions={actions} />
+        <TimeLot lot={lot} t={time} />
+        <Source pulls={summary.pulls.filter((p) => p.key === 'built' || p.key === 'sea' || p.key === 'parcels' || p.key === 'parcels_florida')} />
+      </>
+    )
+  }
   if (mode === 'rules') {
     const fam = familyOf(lot.zfam)
     const named = fam && lot.zfam !== 'none'
@@ -170,6 +234,42 @@ function LotView({ mode, lot, sharing, summary, close }: { mode: Mode; lot: Lot;
           )}
           {!whatItIs(lot) && <p className="text-ui-small font-semibold text-soft">{usedToday(lot)}</p>}
         </div>
+        {src}
+      </>
+    )
+  }
+  if (mode === 'room') {
+    const r = buildingToLand(lot)
+    const pct = r === null ? null : Math.round(r * 100)
+    const line =
+      lot.use === 'homes'
+        ? 'Homes are never counted here: Truffle doesn’t point at anyone’s house.'
+        : lot.use === 'civic'
+          ? 'Parks, schools and public land aren’t counted here.'
+          : lot.building < 0
+            ? 'No building value on record here, so there is nothing to weigh its land against.'
+            : r === null
+              ? 'No land value on record, so there is nothing to compare its buildings with.'
+            : lot.building === 0
+              ? 'No building on record: empty land, all of it room.'
+              : hasRoom(lot)
+                ? `Under the ${Math.round(ROOM_LINE * 100)}% line Snohomish County uses to find land likely to be rebuilt.`
+                : `Over the ${Math.round(ROOM_LINE * 100)}% line: its buildings carry their land.`
+    return (
+      <>
+        <LotHeading lot={lot} actions={actions} />
+        <div className="flex flex-col gap-2" data-testid="room">
+          <p className="text-title font-extrabold leading-[1.02] tracking-title text-balance max-[759px]:text-title-phone">
+            {lot.building < 0 ? 'No building value' : pct === null ? 'No land value' : lot.building === 0 ? 'No building' : `Buildings worth ${count(pct)}% of the land`}
+          </p>
+          <p className="text-ui-body font-medium">{line}</p>
+          {lot.land > 0 && (
+            <p className="text-ui-small font-semibold text-soft">
+              {`Land ${money(lot.land)} · Buildings ${lot.building > 0 ? money(lot.building) : lot.building < 0 ? 'not on record' : 'none'} · ${count(lot.acres)} acres`}
+            </p>
+          )}
+        </div>
+        {lot.use !== 'homes' && <TenthRow lot={lot} />}
         {src}
       </>
     )
@@ -217,7 +317,9 @@ function LotView({ mode, lot, sharing, summary, close }: { mode: Mode; lot: Lot;
                 <Reach km={lot.km} typical={lot.typical_km} label={said.find((r) => r.startsWith('A 10-minute walk')) ?? ''} />
               </div>
             )}
-            <ZoneRow lot={lot} />
+            {/* Zoning is pulled for Palm Beach County only: a lot elsewhere says nothing rather than "none". */}
+            {!isStateLot(lot.id) && <ZoneRow lot={lot} />}
+            <TenthRow lot={lot} />
           </div>
           <details className="group">
             <summary className="flex min-h-8 cursor-pointer list-none items-center justify-between gap-3 text-ui-small font-bold text-soft [&::-webkit-details-marker]:hidden">
@@ -254,10 +356,14 @@ function ZoneRow({ lot }: { lot: Lot }) {
   return (
     <p className="flex items-center gap-2 py-4 text-ui-small font-semibold">
       <i aria-hidden="true" data-marks className="size-3 flex-none rounded-[4px] shadow-edge" style={{ background: zoningColor[(named ? lot.zfam : 'none') as ZoningKey] }} />
-      <span>
-        <span className="text-soft">Zoned </span>
-        {named ? fam.name : 'none on record'}
-      </span>
+      {named ? (
+        <span>
+          <span className="text-soft">Zoned </span>
+          {fam.name}
+        </span>
+      ) : (
+        <span>No zoning on record</span>
+      )}
     </p>
   )
 }

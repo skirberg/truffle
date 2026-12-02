@@ -10,15 +10,18 @@ import { Search } from './search'
 import { PhoneSheet } from './sheet'
 import { LotsOnScreen } from './lots-on-screen'
 import { FirstFrame } from './first-frame'
-import { explainCall, lotTitle, sourceLine, sourcesFor, type Neighbor, type Typical } from '@/lib/copy'
+import { creditFor, explainCall, lotTitle, sourceLine, sourcesFor, type Neighbor, type Typical } from '@/lib/copy'
 import type { Lot, SearchHit, Summary } from '@/lib/types'
-import { atOf, isStateLot } from '@/lib/state-lots'
+import { atOf, isStateLot, VALUE_PULLS } from '@/lib/state-lots'
 import { money } from '@/lib/numbers'
 import { callable, type CallRecord } from '@/lib/call-picker'
 import { DAILY, dayNumber, lotForDay } from '@/lib/daily'
 import { challengePath, decodeCall, resultLine } from '@/lib/challenge'
 import { addCall, calledLot, calledOnDay, readBook, recordOf, writeBook, type Book } from '@/lib/record'
 import { map as M } from '@/lib/tokens'
+import { FIRST_YEAR, LAST_YEAR, NOW, riseFt, type Scenario } from '@/lib/time'
+import type { TimeState } from './time-panel'
+import { COUNTRY } from '@/lib/states'
 
 type Props = {
   initialMode: Mode
@@ -49,6 +52,8 @@ const MODES: { key: Mode; label: string }[] = [
   { key: 'value', label: 'Value' },
   { key: 'rules', label: 'Rules' },
   { key: 'changing', label: 'Changing' },
+  { key: 'room', label: 'Room' },
+  { key: 'time', label: 'Time' },
 ]
 
 const PHONE = '(max-width: 759px)'
@@ -103,6 +108,59 @@ export function Truffle({ initialMode, initialHunt = false, initialLot, initialS
   const [firstId, setFirstId] = useState<string | null>(null)
   const [shared, setShared] = useState<string | null>(null)
   const [drawn, setDrawn] = useState(false)
+  // Time: the slider's year, NOAA's path, and whether the years are playing. Opening Time plays the record from
+  // 1920 to now (not with reduced motion: it opens on now); play again from now runs NOAA's path to 2150.
+  const [year, setYear] = useState(NOW)
+  const [scenario, setScenario] = useState<Scenario>('intermediate')
+  const [playing, setPlaying] = useState(false)
+  const playEnd = useRef(NOW)
+  useEffect(() => {
+    if (!playing) return
+    const id = window.setInterval(() => {
+      setYear((y) => {
+        if (y >= playEnd.current) {
+          setPlaying(false)
+          return y
+        }
+        return y + 1
+      })
+    }, 60)
+    return () => window.clearInterval(id)
+  }, [playing])
+  const time: TimeState = useMemo(
+    () => ({
+      year,
+      scenario,
+      playing,
+      setYear: (y: number) => {
+        setPlaying(false)
+        setYear(y)
+      },
+      setScenario,
+      togglePlay: () => {
+        if (playing) return setPlaying(false)
+        // From the past, play to now; from now on, play NOAA's path to its end; at the end, start over.
+        const from = year >= LAST_YEAR ? FIRST_YEAR : year
+        playEnd.current = from < NOW ? NOW : LAST_YEAR
+        setYear(from)
+        setPlaying(true)
+      },
+    }),
+    [year, scenario, playing],
+  )
+  useEffect(() => {
+    if (mode !== 'time') {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setPlaying(false)
+      return
+    }
+    if (window.matchMedia(REDUCE).matches || state.kind === 'lot') return
+    setYear(FIRST_YEAR)
+    playEnd.current = NOW
+    setPlaying(true)
+    // Only arriving in Time starts the record playing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode])
   const facts = useRef(new Map<string, Promise<Facts | null>>())
   const calling = useRef(false)
   const skippedToday = useRef(false)
@@ -335,7 +393,7 @@ export function Truffle({ initialMode, initialHunt = false, initialLot, initialS
     document.title = titleFor(next, null)
   }, [])
 
-  // Old prototype links (#lot-608, #rules) and ?view= on lot pages.
+  // Old prototype links (#lot-282, #rules) and ?view= on lot pages.
   useEffect(() => {
     const h = location.hash.slice(1)
     const legacy = /^lot-(\d+)$/.exec(h)
@@ -343,7 +401,7 @@ export function Truffle({ initialMode, initialHunt = false, initialLot, initialS
       location.replace(`/lot/${legacy[1]}`)
       return
     }
-    if (h === 'value' || h === 'rules' || h === 'changing') {
+    if (h === 'value' || h === 'rules' || h === 'changing' || h === 'room' || h === 'time') {
       // Old prototype links (#rules): read once from the address bar on arrival.
       // eslint-disable-next-line react-hooks/set-state-in-effect
       switchMode(h, false)
@@ -378,7 +436,7 @@ export function Truffle({ initialMode, initialHunt = false, initialLot, initialS
       void load(first).then((lot) => lot && board.current?.arrive(lot))
     }
     const view = new URLSearchParams(location.search).get('view')
-    if (initialLot && (view === 'rules' || view === 'changing')) setMode(view)
+    if (initialLot && (view === 'rules' || view === 'changing' || view === 'room' || view === 'time')) setMode(view)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -390,7 +448,7 @@ export function Truffle({ initialMode, initialHunt = false, initialLot, initialS
 
   useEffect(() => {
     const onPop = () => {
-      const m = /^\/(value|rules|changing)?$/.exec(location.pathname)
+      const m = /^\/(value|rules|changing|room|time)?$/.exec(location.pathname)
       const l = /^\/lot\/([^/]+)$/.exec(location.pathname)
       if (m) {
         switchMode((m[1] as Mode) ?? 'value', false)
@@ -405,12 +463,16 @@ export function Truffle({ initialMode, initialHunt = false, initialLot, initialS
     return () => window.removeEventListener('popstate', onPop)
   }, [load, switchMode])
 
+  // Each search choice lowers the phone sheet back over the map (sheet.tsx, settle) and puts the keyboard away.
+  const [chosen, setChosen] = useState(0)
   const choose = (hit: SearchHit) => {
-    if (hit.kind === 'town') {
+    setChosen((n) => n + 1)
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    if (hit.kind === 'town' || hit.kind === 'street') {
       if (mode === 'changing') switchMode('value')
       pick(null)
-      setWhere(hit.label)
-      board.current?.goToPlace(hit.lon, hit.lat, hit.place === 'City' ? 13 : 14.5)
+      setWhere(hit.kind === 'street' ? `${hit.label}, ${hit.place}` : hit.label)
+      board.current?.goToPlace(hit.lon, hit.lat, hit.kind === 'street' ? 16.5 : hit.place === 'City' ? 13 : 14.5)
       return
     }
     setWhere(null)
@@ -419,11 +481,14 @@ export function Truffle({ initialMode, initialHunt = false, initialLot, initialS
       return
     }
     if (mode !== 'value') switchMode('value', false)
-    pick(hit.id, { fly: true })
+    // A lot from the finder is in the tiles only: the map goes to where it is and reads it there.
+    pick(hit.id, { fly: true, at: hit.lon !== undefined && hit.lat !== undefined ? [hit.lon, hit.lat] : null })
   }
 
+  // Short enough to show whole in the panel's field (it was cut off at "Palm Beach County a" on Nov 24).
+  // A statewide pull writes the finder (pipeline/truffle/finder.py), so any address in the state is found.
   const placeholder = summary.statewide
-    ? 'Type a Florida town or a Palm Beach County address'
+    ? 'Type an address or a town'
     : summary.coverage === 'county'
       ? 'Type a Palm Beach County address'
       : // Without the database search covers the two Boca areas: name the one on screen.
@@ -442,7 +507,7 @@ export function Truffle({ initialMode, initialHunt = false, initialLot, initialS
       shared={shared}
       search={<Search onChoose={choose} placeholder="Call your own street" coverage={summary.coverage} />}
       // The answer's numbers are this lot's and its neighbors' values: one line naming where they come from.
-      source={state.kind === 'lot' ? sourceLine(sourcesFor(state.lot, summary.pulls).filter((p) => p.key === 'parcels' || p.key === 'parcels_florida')) : ''}
+      source={state.kind === 'lot' ? sourceLine(sourcesFor(state.lot, summary.pulls).filter((p) => VALUE_PULLS.has(p.key))) : ''}
       onCall={(more) => void makeCall(more)}
       onNext={() => void nextLot()}
     />
@@ -454,6 +519,8 @@ export function Truffle({ initialMode, initialHunt = false, initialLot, initialS
       mapFailed={mapFailed}
       onBack={() => pick(null)}
       where={where}
+      time={time}
+      onCountry={() => board.current?.goToPlace(COUNTRY.lon, COUNTRY.lat, phone ? COUNTRY.phoneZoom : COUNTRY.zoom)}
     />
   )
 
@@ -466,7 +533,7 @@ export function Truffle({ initialMode, initialHunt = false, initialLot, initialS
       <a href="https://www.openstreetmap.org/copyright" className="inline-block py-1 underline-offset-2 hover:underline">
         OpenStreetMap contributors
       </a>{' '}
-      · {summary.statewide ? 'Florida Department of Revenue, Palm Beach County' : 'Palm Beach County'}
+      · {creditFor(summary.pulls)}
     </p>
   )
 
@@ -484,6 +551,9 @@ export function Truffle({ initialMode, initialHunt = false, initialLot, initialS
         verdictValue={state.kind === 'lot' && state.lot.id === pickedId && calls[pickedId] ? money(state.lot.vpa) : null}
         tilesUrl={summary.tilesUrl}
         basemapUrl={summary.basemapUrl}
+        nationUrl={summary.nationUrl}
+        statewide={summary.statewide}
+        covers={summary.covers}
         westBounds={summary.westNewBounds}
         reduced={reduced}
         phone={phone}
@@ -491,6 +561,7 @@ export function Truffle({ initialMode, initialHunt = false, initialLot, initialS
         // In the hunt a tap on open ground keeps the lot you're calling.
         onPick={(id, at) => (hunt && id === null ? undefined : pick(id, { at }))}
         onVisible={setVisible}
+        onPlace={setWhere}
         onFail={() => {
           setMapFailed(true)
           setDrawn(true)
@@ -498,6 +569,8 @@ export function Truffle({ initialMode, initialHunt = false, initialLot, initialS
         onDrawn={() => setDrawn(true)}
         level={level}
         marks={summary.marks}
+        year={mode === 'time' ? year : NOW}
+        rise={mode === 'time' && year >= NOW ? riseFt(year, scenario) : 0}
       />
       {/* The front door paints the city before the map is ready, then the map takes over. */}
       {initialHunt && !initialLot && <FirstFrame gone={drawn} />}
@@ -521,12 +594,13 @@ export function Truffle({ initialMode, initialHunt = false, initialLot, initialS
             Open the map
           </button>
         ) : (
-          <Tabs.List aria-label="Views" className="flex h-12 items-center gap-1 rounded-pill bg-card p-1 shadow-pill">
+          // Five views beside a 384 px panel: from 760 to 1023 px the bar has about 304 px, so the tabs close up.
+          <Tabs.List aria-label="Views" className="flex h-12 items-center gap-1 rounded-pill bg-card p-1 shadow-pill min-[760px]:max-[1023px]:gap-0">
             {MODES.map((m) => (
               <Tabs.Tab
                 key={m.key}
                 value={m.key}
-                className="relative h-10 cursor-pointer rounded-pill px-4 text-ui-small font-bold text-soft after:absolute after:-inset-y-1 after:inset-x-0 after:content-[''] data-active:bg-truffle data-active:text-paper max-[759px]:px-3"
+                className="relative h-10 cursor-pointer rounded-pill px-4 text-ui-small font-bold text-soft after:absolute after:-inset-y-1 after:inset-x-0 after:content-[''] data-active:bg-truffle data-active:text-paper max-[759px]:px-3 min-[760px]:max-[1023px]:px-2"
               >
                 {m.label}
               </Tabs.Tab>
@@ -542,6 +616,7 @@ export function Truffle({ initialMode, initialHunt = false, initialLot, initialS
           search={hunt ? null : <Search onChoose={choose} placeholder={placeholder} coverage={summary.coverage} />}
           // In the hunt the sheet stays low over the call and comes up for the answer.
           expanded={hunt ? state.kind === 'lot' && !!calls[state.lot.id] : state.kind !== 'overview'}
+          settle={chosen}
           peek={hunt ? '288px' : undefined}
           // The call's peek ends just under Less and More, whatever the lot's name takes.
           fit={hunt}

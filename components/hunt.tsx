@@ -26,10 +26,11 @@ const Arrow = ({ up }: { up: boolean }) => (
   </svg>
 )
 
-// The front door: "Call it, then see why." The city stands lit, every lot at its height, and one lot lies
-// under fog. You make your call on it on gut, before doing the math; then it rises to its height and the
-// panel says why. Laid out on the 4 px grid: a 13/16 label over a 28/32 title, sections 24 apart, 56 px
-// answers in two columns 12 apart, a footer under a hairline.
+// The front door, from the Studio record of the idea: "Call it, then see why." The city stands lit, every
+// lot at its height, and one lot lies under fog. You make your call on it on gut, the way Sami called each
+// address in the Harvard challenge before doing the math; then it rises to its height and the panel says why.
+// Laid out on the 4 px grid from the Paper frames (Truffle, 2 Design): a 13/16 label over a 28/32 title,
+// sections 24 apart, 56 px answers in two columns 12 apart, a footer under a hairline.
 
 export type Call = {
   /** The call: worth more per acre than the lots around it. */

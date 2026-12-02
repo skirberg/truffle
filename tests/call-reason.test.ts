@@ -42,6 +42,12 @@ describe('the reveal’s reason', () => {
     const old: Lot = { ...base, built: 1958 }
     expect(callReason(old, homes(8, { built: 2004 }), 6_600_000)).toBe('It was built in 1958. The typical lot around it was built in 2004.')
   })
+  it('never lets the year built push aside a size gap that explains it', () => {
+    const lot: Lot = { ...base, acres: 0.26, vpa: 5_000_000, built: 1958 }
+    expect(callReason(lot, homes(8, { built: 2004 }), 6_600_000)).toBe(
+      'It’s bigger than the typical lot around it: 0.26 acres against 0.2 acres. Its value is spread over more ground. It was built in 1958. The typical lot around it was built in 2004.',
+    )
+  })
   it('falls back to the land values, and says so when the records show nothing that sets it apart', () => {
     expect(callReason(base, homes(8), 6_600_000)).toBe('It’s about the size of the lots around it and the same kind of use. The county puts its land at $1M, where theirs is typically $1.3M.')
     // The land value points the other way: no guess.
