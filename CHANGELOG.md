@@ -6,6 +6,7 @@ What a visitor gets, newest first. The reasons are in `DECISIONS.md`.
 
 - **All of Florida, lot by lot.** Every one of the state's 9,742,786 lots stands at its land value per acre, from the Panhandle to the Keys, and tapping one anywhere says what it is, what its land is worth and how much of the value is land. Until today only Downtown Boca Raton and West Boca were lots; the rest of the state was census tracts.
 - **Search any address in Florida.** Type "400 S Orange Ave Orlando" and the map flies to Orlando City Hall and opens it; type "las olas" and Fort Lauderdale's boulevard comes first, "lincoln rd" and it's Miami Beach's, "disney world" and it's the resorts. Streets are offered by the land on them, so the famous one of a name comes first.
+- **Condo towers stand up.** Florida's counties value a condo's land inside its units and never on its own, so 280,000 condos lay flat at $0, Brickell Avenue's towers among them. Each now stands at the land value per acre of the lots around it, and its panel says it's an estimate. Miami-Dade's towers also take their units' value from the county's condo file.
 - **On a phone, choosing a search result lowers the sheet** so the place you chose is in view, and puts the keyboard away.
 - **No zoning line for lots outside Palm Beach County**, where Truffle doesn't read zoning yet, instead of "Zoned none on record".
 

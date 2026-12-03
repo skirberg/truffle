@@ -31,6 +31,9 @@ export type Lot = {
   /** The tenth its census tract (or ZIP code) stands in within its state on the latest truffle call, 10 the top (lib/truffles.ts). */
   tq?: number | null
   tq_from?: 'tract' | 'zip' | null
+  /** A condo whose land the county doesn't value apart from its units: its land value per acre is the median of the
+   * valued lots around it (pipeline/truffle/lots.py, estimate_condo_land). */
+  estimated?: boolean
   neighborhood: string | null
   units: number
   lon: number

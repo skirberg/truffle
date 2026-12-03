@@ -110,7 +110,8 @@ export function reasons(lot: Lot): string[] {
     out.push(`A 10-minute walk reaches ${km(lot.km)} km of street. The typical lot here reaches ${Math.round(lot.typical_km)}.`)
   if (lot.vpa > 0 && lot.pct !== null) out.push(`Worth more per acre than ${Math.min(99, lot.pct)}% of valued lots ${scopePhrase(lot)}.`)
   const fam = familyOf(lot.zfam)
-  out.push(fam && lot.zfam !== 'none' ? `Zoned for ${fam.name.toLowerCase()}.` : 'No zoning in the records.')
+  // Zoning is read for Palm Beach County only: elsewhere the records don't say, so the reasons don't either.
+  if (!isStateLot(lot.id)) out.push(fam && lot.zfam !== 'none' ? `Zoned for ${fam.name.toLowerCase()}.` : 'No zoning in the records.')
   return out.slice(0, 4)
 }
 

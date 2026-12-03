@@ -301,6 +301,11 @@ function LotView({ mode, lot, sharing, summary, close, time }: { mode: Mode; lot
       ) : (
         <p className="text-title font-extrabold leading-[1.02] tracking-title max-[759px]:text-title-phone">Not valued</p>
       )}
+      {lot.estimated && lot.vpa > 0 && (
+        <p className="text-ui-small font-medium text-soft" data-testid="estimated">
+          Estimated from the lots around it: the county values a condo’s land inside its units, never on its own.
+        </p>
+      )}
       {lot.vpa > 0 ? (
         <>
           {/* Why it's worth this, as pictures: where it stands among its set, how much is ground, how far a walk
